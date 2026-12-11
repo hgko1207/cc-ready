@@ -1,6 +1,7 @@
 // PreToolUse(Edit|Write|NotebookEdit): 보호 경로 수정 차단
 const fs = require("fs");
-const { readInput, loadConfig, globToRegExp, matchPaths, CONFIG_FILE, DEFAULT_PROTECTED, DEFAULT_ALLOWED, CONFIG_FILES } = require("./lib");
+const { readInput, loadConfig, globToRegExp, matchPaths, CONFIG_FILE, DEFAULT_PROTECTED, DEFAULT_ALLOWED, CONFIG_FILES,
+  userConfigFiles, CASE_INSENSITIVE } = require("./lib");
 
 const input = readInput();
 const ti = input.tool_input || {};
@@ -38,11 +39,14 @@ for (const m of matchPaths(input, target)) {
     );
   }
 
-  // 3) 팀 설정 파일: 새로 만드는 것은 허용, 이미 있으면 수정 금지
-  const cfg = test(CONFIG_FILES, m.path);
-  if (cfg && fs.existsSync(m.abs)) {
+  // 3) Claude Code 설정 파일: 새로 만드는 것은 허용, 이미 있으면 수정 금지 (여기서 안전장치를 끌 수 있다).
+  //    프로젝트 밖도 막는다. 개인 설정을 다른 경로 표기로 적어 고치는 길을 막기 위해서다
+  const norm = (p) => (CASE_INSENSITIVE ? p.toLowerCase() : p);
+  const personal = userConfigFiles().some((u) => norm(u) === norm(m.abs));
+  if ((personal || test(CONFIG_FILES, m.path)) && fs.existsSync(m.abs)) {
+    const which = personal ? "개인 Claude Code 설정 파일" : m.inside ? "이 저장소의 Claude Code 설정 파일" : "다른 폴더의 Claude Code 설정 파일";
     block(
-      `팀 설정 파일은 Claude가 직접 수정할 수 없습니다: ${m.path}. ` +
+      `${which}은 안전장치를 끌 수 있어서 Claude가 직접 수정할 수 없습니다: ${m.inside ? m.path : m.abs}. ` +
         `바꿀 내용을 사용자에게 보여 주고 직접 적용해 달라고 요청하세요.`
     );
   }

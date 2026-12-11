@@ -22,10 +22,10 @@ function makeProject(config) {
   return dir;
 }
 
-function run(script, project, input) {
+function run(script, project, input, env = {}) {
   return spawnSync("node", [path.join(hooks, script)], {
     input: JSON.stringify({ cwd: project, ...input }),
-    env: { ...process.env, CLAUDE_PROJECT_DIR: project },
+    env: { ...process.env, CLAUDE_PROJECT_DIR: project, ...env },
     encoding: "utf8"
   });
 }
@@ -55,7 +55,26 @@ const bashBlock = [
   "git -C . push -f origin main", "git push origin main:main -f", "git push --force-with-lease=main origin main",
   "git push origin --delete main", "git push -d origin main", "git clean --force -d", "npm --otp 1 publish",
   "pnpm publish", "rm -rf /*/*/*/*/*/*/*/*/*/*/*/*/*/*/*/*/*/*/*/*/*/*/*/*/*/*/*/*/*/*x /", "echo 'unclosed ; rm -rf /",
-  "dd if=/dev/zero of=/dev/sda", "mkfs.ext4 /dev/sda1"
+  "dd if=/dev/zero of=/dev/sda", "mkfs.ext4 /dev/sda1",
+  // 0.7.1: heredoc 본문이 셸로 들어가거나 명령 치환이 풀리는 경우는 계속 검사
+  "bash <<'EOF'\nrm -rf /\nEOF", "cat <<'EOF' | bash\nrm -rf /\nEOF", "cat <<EOF\n$(rm -rf /)\nEOF",
+  "sh <<-EOF\n\trm -rf /\n\tEOF",
+  // 따옴표나 주석 안의 << 는 heredoc이 아니다. 다음 줄은 실제로 실행된다
+  "echo '<<EOF'\nrm -rf /\nEOF", "echo \"<<EOF\"\nrm -rf /\nEOF", "echo hi # <<EOF\nrm -rf /\nEOF",
+  "echo $((1<<2))\nrm -rf /\n2",
+  // 0.7.1 재검토: heredoc 예외가 원래 검사보다 약해지지 않아야 한다
+  "echo __CCREADY_DOC_99__; rm -rf /", "cat <<E\"O\"F\nfoo\nEOF\nrm -rf /\nE", "cat <<E\\OF\nEOF\nrm -rf /\nE\\OF",
+  "cat <<EOF\nE\\\nOF\nrm -rf /\nEOF", "cat <<EOF; x=$(\nrm -rf /\n)\nEOF", "(( x = 1 <<EOF ))\nrm -rf /\nEOF",
+  "echo $[1<<EOF]\nrm -rf /\nEOF]", "echo ${x:-<<EOF}\nrm -rf /\nEOF}", "echo `#x <<EOF`\nrm -rf /\nEOF",
+  "echo $(echo)#; rm -rf /", "echo `echo`#; rm -rf /",
+  "source /dev/stdin <<'EOF'\nrm -rf /\nEOF", "source /dev/stdin <<'EOF'\ndon't\nrm -rf /\nEOF",
+  "eval \"$(cat <<'EOF'\ndon't; rm -rf /\nEOF\n)\"", "cat <<'EOF' > x.sh && bash x.sh\ndon't\nrm -rf /\nEOF",
+  "git commit -m \"$(cat <<'EOF'\ndon't\nEOF\n)\" && rm -rf /", "git commit -m \"$(cat <<'EOF'\ndon't\nEOF\n)\" && git push --force origin main",
+  "echo $'\\'<<'EOF'\ndon't\nEOF\nrm -rf /",
+  "echo / | grep / | xargs rm -rf", "ls / | grep -v proc | xargs rm -rf",
+  // 0.7.1: 홈 폴더를 직접 적은 경로, Windows 디스크 초기화
+  "rm -rf /c/Users/me", "rm -rf /c/Users/me/", "rm -rf /home/me", "rm -rf /Users/me", "rm -rf /root",
+  "cmd /c format D: /q", "cmd /c format.com D: /q"
 ];
 const bashAllow = [
   "rm -rf ./build", "rm -rf node_modules", "rm -rf dist/*", "rm file.txt", "npm test", "git status",
@@ -67,7 +86,15 @@ const bashAllow = [
   "find . -name '*.pyc' -delete", "find . -type d -name __pycache__ -exec rm -rf {} +", "git clean -fdn",
   "git push --dry-run -f origin main", "git push -u origin feature/x", "git push origin main", "docker compose down -v",
   "rm -rf build/ dist/ .next", "npm run build && npm test", "yarn lint", "pnpm test", "git rebase -i HEAD~3",
-  "psql -f migrate.sql", "bash scripts/build.sh --config prod", "echo 'rm -rf / is dangerous'"
+  "psql -f migrate.sql", "bash scripts/build.sh --config prod", "echo 'rm -rf / is dangerous'",
+  // 0.7.1: heredoc 본문은 데이터 (Claude Code의 기본 커밋, PR 방식)
+  "git commit -m \"$(cat <<'EOF'\nfix: don't run git twice\n\nCo-Authored-By: x\nEOF\n)\"",
+  "gh pr create --title x --body \"$(cat <<'EOF'\nDon't drop the cache; it's needed by git.\nEOF\n)\"",
+  "cat > notes.md <<'EOF'\nIt's fine to run git rm later.\nEOF",
+  "cat <<'EOF' > notes.md\nIt's fine.\nEOF", "git add a.txt && git commit -F - <<'EOF'\nfix: don't drop it\nEOF",
+  "echo $((1<<2))",
+  // 0.7.1: 홈 아래 폴더는 지울 수 있음
+  "rm -rf /home/me/project/build", "rm -rf /c/Users/me/project/dist"
 ];
 const psBlock = [
   "Remove-Item -Recurse -Force C:\\", "Remove-Item C:\\ -Recurse -Force", "Remove-Item -Path C:\\ -Recurse -Force",
@@ -82,12 +109,30 @@ const psBlock = [
   "Get-ChildItem C:\\ -Recurse | Remove-Item -Force", "Invoke-Expression 'Remove-Item C:\\ -Recurse -Force'",
   "iex 'Remove-Item C:\\ -Recurse -Force'", "Remove-Item -Path C:\\ `\n -Recurse -Force", "Remove-Item -Recurse -Force \\\\server\\share",
   "del /s /q C:\\*.*", "cmd /c rd /s /q %USERPROFILE%", "pwsh -EncodedCommand ZQBjAGgAbwA=",
-  "Start-Process cmd -ArgumentList '/c rd /s /q C:\\'", '$x = "C:\\"; Remove-Item $x -Recurse -Force'
+  "Start-Process cmd -ArgumentList '/c rd /s /q C:\\'", '$x = "C:\\"; Remove-Item $x -Recurse -Force',
+  // 0.7.1: 홈 폴더, 디스크 초기화, 실행되는 here-string
+  "Remove-Item -Recurse -Force C:\\Users\\me", "Remove-Item -Recurse -Force C:\\Users", "Clear-Disk -Number 1 -RemoveData",
+  "Remove-Partition -DiskNumber 1 -PartitionNumber 2", "format D: /q",
+  "iex @'\nRemove-Item -Recurse -Force C:\\\n'@", "Write-Output @\"\n$(Remove-Item -Recurse -Force C:\\)\n\"@",
+  "@'\nRemove-Item -Recurse -Force C:\\\n'@ | iex",
+  // 따옴표나 주석 안의 @' 는 here-string이 아니다
+  "echo \"x @'\"\nRemove-Item -Recurse -Force C:\\\n'@", "echo 'x @\"'\nRemove-Item -Recurse -Force C:\\\n\"@",
+  // 0.7.1 재검토: here-string 예외가 원래 검사보다 약해지지 않아야 한다
+  "& {# @'\nRemove-Item -Recurse -Force C:\\\n'@'\n}", "$x=# @'\n1\nRemove-Item -Recurse -Force C:\\\n'@'",
+  "echo \u2018 @'\nRemove-Item -Recurse -Force C:\\\n'@'", "Invoke-Expression -Command @'\nRemove-Item -Recurse -Force C:\\\n'@",
+  "Invoke-Expression -Command @'\n# don't\nRemove-Item -Recurse -Force C:\\\n'@",
+  "git commit -m @'\ndon't\n'@\nRemove-Item -Recurse -Force C:\\",
+  "Get-ChildItem ~ | ? { $_ } | Remove-Item -Recurse -Force", "Get-ChildItem C:\\ -Recurse -Exclude *.sys | Remove-Item -Recurse -Force",
+  "Get-ChildItem C:\\ -Recurse -Include * | Remove-Item -Recurse -Force"
 ];
 const psAllow = [
   "Remove-Item -Recurse -Force .\\dist", "Remove-Item -Force C:\\temp\\a.txt", "Remove-Item -Recurse -Force node_modules",
   "Get-ChildItem .\\logs | Remove-Item -Force", "git status",
-  "Remove-Item -Recurse .\\bin", "Remove-Item -Verbose C:\\temp\\a.txt", "dotnet build", "Get-ChildItem C:\\ -Filter *.log"
+  "Remove-Item -Recurse .\\bin", "Remove-Item -Verbose C:\\temp\\a.txt", "dotnet build", "Get-ChildItem C:\\ -Filter *.log",
+  // 0.7.1: here-string 본문은 데이터, 걸러서 지우는 정리 명령, 홈 아래 폴더
+  "git commit -m @'\nfix: don't run git twice\n'@", "$body = @\"\nIt's fine; git rm later.\n\"@",
+  "Get-ChildItem . -Recurse -Filter *.tmp | Remove-Item", "Get-ChildItem . -Recurse -Include *.log | Remove-Item",
+  "Remove-Item -Recurse -Force C:\\Users\\me\\project\\dist"
 ];
 
 console.log("# 위험 명령 — 차단");
@@ -136,7 +181,30 @@ check(run("protect-paths.js", A, { tool_name: "Edit", tool_input: { file_path: f
 check(run("protect-paths.js", A, { tool_name: "Edit", tool_input: { file_path: f(A, ".claude", "cc-ready.json") } }).status === 2, "기존 cc-ready.json 수정 차단");
 check(run("protect-paths.js", A, { tool_name: "Write", tool_input: { file_path: f(A, ".claude", "settings.json") } }).status === 0, "settings.json 새로 만들기 허용");
 fs.writeFileSync(f(A, ".claude", "settings.json"), "{}");
-check(run("protect-paths.js", A, { tool_name: "Edit", tool_input: { file_path: f(A, ".claude", "settings.json") } }).status === 2, "기존 settings.json 수정 차단");
+let rs = run("protect-paths.js", A, { tool_name: "Edit", tool_input: { file_path: f(A, ".claude", "settings.json") } });
+check(rs.status === 2 && rs.stderr.includes("이 저장소"), "기존 settings.json 수정 차단 (저장소 설정이라고 안내)");
+
+// 0.7.1: 개인 설정(~/.claude/settings.json)은 안전장치를 끌 수 있어 막고, 개인 설정이라고 안내한다.
+// 다른 폴더의 .claude/settings.json도 계속 막는다 (경로를 바꿔 적어 개인 설정을 고치는 길을 막기 위해)
+const H = fs.mkdtempSync(path.join(os.tmpdir(), "cc-ready-home-"));
+fs.mkdirSync(path.join(H, ".claude"));
+fs.writeFileSync(path.join(H, ".claude", "settings.json"), "{}");
+const homeEnv = { HOME: H, USERPROFILE: H, CLAUDE_CONFIG_DIR: "" };
+rs = run("protect-paths.js", A, { tool_name: "Edit", tool_input: { file_path: path.join(H, ".claude", "settings.json") } }, homeEnv);
+check(rs.status === 2 && rs.stderr.includes("개인") && !rs.stderr.includes("팀 설정"), "개인 settings.json 수정 차단 (개인 설정이라고 안내)");
+if (process.platform === "win32" && /^[A-Za-z]:/.test(H)) {
+  const unc = `\\\\localhost\\${H[0]}$${H.slice(2)}\\.claude\\settings.json`;
+  if (fs.existsSync(unc)) check(run("protect-paths.js", A, { tool_name: "Edit", tool_input: { file_path: unc } }, homeEnv).status === 2, "UNC 경로로 적은 개인 settings.json도 차단");
+  else console.log("SKIP  관리 공유(\\\\localhost\\C$)가 꺼진 PC");
+}
+const O = makeProject();
+fs.writeFileSync(path.join(O, ".claude", "settings.json"), "{}");
+rs = run("protect-paths.js", A, { tool_name: "Edit", tool_input: { file_path: path.join(O, ".claude", "settings.json") } }, homeEnv);
+check(rs.status === 2 && !rs.stderr.includes("팀 설정"), "다른 폴더의 settings.json도 차단 (팀 설정이라고 하지 않음)");
+const CD = fs.mkdtempSync(path.join(os.tmpdir(), "cc-ready-cfg-"));
+fs.writeFileSync(path.join(CD, "settings.json"), "{}");
+check(run("protect-paths.js", A, { tool_name: "Edit", tool_input: { file_path: path.join(CD, "settings.json") } }, { ...homeEnv, CLAUDE_CONFIG_DIR: CD }).status === 2, "CLAUDE_CONFIG_DIR의 settings.json도 개인 설정으로 차단");
+for (const d of [H, O, CD]) fs.rmSync(d, { recursive: true, force: true });
 
 // 0.5.0까지의 설정 파일 이름(.claude/team-ai.json)도 계속 읽고 보호한다
 const L = makeProject();
@@ -163,7 +231,11 @@ if (process.platform === "win32") {
 }
 
 // 검사 시간: 길고 반복적인 입력도 2초 안에 끝나야 한다 (훅 시간 초과 = 차단 없이 통과)
-const longInputs = ["rm -rf " + "/*".repeat(5000) + "x /", "iex" + " ".repeat(19000) + "x", "echo " + "\\\"".repeat(9000)];
+const longInputs = ["rm -rf " + "/*".repeat(5000) + "x /", "iex" + " ".repeat(19000) + "x", "echo " + "\\\"".repeat(9000),
+  // 0.7.1: 끝나지 않는 heredoc이 줄마다 있으면 구분자 찾기가 줄 수의 제곱만큼 돈다
+  Array.from({ length: 2600 }, (_, i) => `<<d${i}`).join("\n"), "cat <<x\n" + "a\n".repeat(9900) + "x",
+  "rm -rf /; cat <<E\n" + "$(".repeat(4500) + "\nE", "git commit -m don't " + "@'\n".repeat(6000),
+  "git commit -m \"$(cat <<'A'\ndon't\nA\n)\" " + "<<-'A'\n\t".repeat(2000)];
 for (const c of longInputs) {
   const t0 = Date.now();
   const st = run("block-dangerous-bash.js", P, { tool_name: "Bash", tool_input: { command: c } }).status;
