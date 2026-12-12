@@ -28,12 +28,35 @@ if (command.length > MAX_LEN) block("명령이 너무 길어 검사할 수 없�
 
 // ---------- 파싱 ----------
 
+// i 바로 앞의 실제 글자 위치. 줄 이음(이스케이프+줄바꿈)은 셸이 지우므로 건너뛴다
+function prevIdx(cmd, i, ESC) {
+  let j = i - 1;
+  for (;;) {
+    let k = j;
+    if (cmd[k] === "\n") { k--; if (cmd[k] === "\r") k--; } else if (cmd[k] === "\r") k--; else return j;
+    let n = 0;
+    while (k - n >= 0 && cmd[k - n] === ESC) n++;
+    if (n % 2 === 0) return j;
+    j = k - 1;
+  }
+}
+
+// # 가 단어 시작 자리인가: 맨 앞, 공백, ; & | 뒤. 단어 시작 자리의 ( 바로 뒤도 (PowerShell은 { 도).
+// a#b, $(x)#, "x"#, $(#, ${#x} 의 # 는 단어 시작이 아니다
+function atWordStart(cmd, i, ps, has, cur, ESC) {
+  if (has && !(ps && /^\{+$/.test(cur))) return false;
+  let j = prevIdx(cmd, i, ESC);
+  while (j >= 0 && (cmd[j] === "(" || (ps && cmd[j] === "{"))) j = prevIdx(cmd, j, ESC);
+  return j < 0 || /[\s;&|]/.test(cmd[j]);
+}
+
 // 따옴표·이스케이프·줄 이음을 처리하며 구간과 토큰으로 나눈다.
 // Bash: \ 가 이스케이프, ` 와 $( ) 는 명령 치환(구간 경계로 취급)
 // PowerShell: ` 가 이스케이프, \ 는 경로 문자
-function split(cmd, ps) {
+// comments가 거짓이면 주석을 모른 채 나눈다 (0.7.3까지의 해석)
+function split(cmd, ps, comments = true) {
   const segs = [];
-  let toks = [], cur = "", has = false, q = null;
+  let toks = [], cur = "", has = false, q = null, skipped = 0;
   const ESC = ps ? "`" : "\\";
   const pushTok = () => { if (has) toks.push(cur); cur = ""; has = false; };
   const pushSeg = (sep) => { pushTok(); if (toks.length) segs.push({ toks, sep }); toks = []; };
@@ -49,21 +72,22 @@ function split(cmd, ps) {
       const n = cmd[i + 1];
       i++;
       if (n === "\r" && cmd[i + 1] === "\n") i++;
-      if (n === "\n" || n === "\r") { pushTok(); continue; } // 줄 이음
+      if (n === "\n" || n === "\r") continue; // 줄 이음: 셸처럼 앞뒤를 한 단어로 잇는다
       cur += n; has = true;
       continue;
     }
     // 주석: 단어가 시작하는 자리(맨 앞, 공백, ; & | 뒤)의 # 부터 줄 끝까지. a#b, $(x)#, "x"# 의 # 는 주석이 아니다.
     // 주석 안의 아포스트로피를 따옴표로 읽으면 다음 줄 명령이 따옴표 안에 묻혀 검사를 건너뛴다.
-    const wordStart = !has && (i === 0 || /[\s;&|]/.test(cmd[i - 1]));
-    if (c === "#" && wordStart) {
+    if (comments && c === "#" && atWordStart(cmd, i, ps, has, cur, ESC)) {
       while (i + 1 < cmd.length && cmd[i + 1] !== "\n" && cmd[i + 1] !== "\r") i++;
+      skipped++;
       continue;
     }
     // PowerShell 블록 주석 <# ... #>. 닫히지 않으면 나머지가 모두 주석이라 PowerShell은 아무것도 실행하지 않는다
-    if (ps && c === "<" && cmd[i + 1] === "#" && wordStart) {
+    if (comments && ps && c === "<" && cmd[i + 1] === "#" && atWordStart(cmd, i, ps, has, cur, ESC)) {
       const e = cmd.indexOf("#>", i + 2);
       i = e < 0 ? cmd.length : e + 1;
+      skipped++;
       continue;
     }
     if (c === "'" || c === '"') { q = c; has = true; continue; }
@@ -82,14 +106,21 @@ function split(cmd, ps) {
     cur += c; has = true;
   }
   pushSeg(";");
-  // 블록 괄호 { } 를 토큰에서 떼어 낸다 (${VAR} 는 유지)
+  // 블록 괄호 { } 를 토큰에서 떼어 낸다 (${VAR} 는 유지). 블록이 시작된 토큰 위치는 blocks에 남긴다
   for (const s of segs) {
-    s.toks = s.toks
-      .map((t) => (t.startsWith("${") ? t : t.replace(/^\{+/, "")))
-      .map((t) => (t.includes("${") ? t : t.replace(/\}+$/, "")))
-      .filter((t) => t !== "");
+    const out = [], blocks = [];
+    let open = false;
+    for (let t of s.toks) {
+      if (!t.startsWith("${") && t.startsWith("{")) { t = t.replace(/^\{+/, ""); open = true; }
+      if (!t.includes("${")) t = t.replace(/\}+$/, "");
+      if (t === "") continue;
+      if (open) { blocks.push(out.length); open = false; }
+      out.push(t);
+    }
+    s.toks = out;
+    s.blocks = blocks;
   }
-  return { segs: segs.filter((s) => s.toks.length), unclosed: q !== null };
+  return { segs: segs.filter((s) => s.toks.length), unclosed: q !== null, comments: skipped };
 }
 
 function base(t) {
@@ -306,12 +337,17 @@ function checkSeg(seg, piped, depth, vars) {
     if (args.length) return analyze(args.join(" "), true, depth + 1);
     if (piped.length) return "파이프로 받은 내용을 그대로 실행 (내용을 검사할 수 없음)";
   }
-  // Invoke-Command { ... } / -ScriptBlock { ... } 안의 명령. -ScriptBlock이 없으면 위치 인자 자리마다 본다
+  // Invoke-Command { ... } / -ScriptBlock { ... } / -ScriptBlock:{...} 안의 명령. 블록이 시작된 자리와 -ScriptBlock 값을 본다
   if (name === "invoke-command" || name === "icm") {
+    const off = toks.length - args.length;
+    const texts = (seg.blocks || []).filter((b) => b >= off).map((b) => args.slice(b - off).join(" "));
     const k = args.findIndex((a) => /^-sc/i.test(a));
-    const starts = k >= 0 ? [k + 1] : args.map((a, j) => j).filter((j) => !args[j].startsWith("-")).slice(0, 8);
-    for (const j of starts) {
-      const why = analyze(args.slice(j).join(" "), true, depth + 1);
+    if (k >= 0) {
+      const m = /^-sc\w*:(.+)$/i.exec(args[k]);
+      texts.push(m ? [m[1].replace(/^\{+/, "")].concat(args.slice(k + 1)).join(" ") : args.slice(k + 1).join(" "));
+    }
+    for (const t of texts) {
+      const why = analyze(t, true, depth + 1);
       if (why) return why;
     }
   }
@@ -363,14 +399,31 @@ function recordVars(seg, vars, ps) {
   if (ps && t.length >= 3 && /^\$[A-Za-z_]\w*$/.test(t[0]) && t[1] === "=") vars[t[0].slice(1)] = t.slice(2).join(" ");
 }
 
-// 다시 검사하는 횟수의 상한. Invoke-Command처럼 여러 자리를 다시 보는 규칙이 겹쳐도 시간이 폭발하지 않게 한다
-let budget = 300;
+// 한 번의 판정에서 나눠 읽는 글자 수 합의 상한. $( 나 Invoke-Command를 겹쳐 다시 검사할 양이 곱으로 늘어도
+// 시간이 입력 길이에 비례하게 한다. 넘으면 막는다
+const BUDGET = MAX_LEN * 20;
+let budget = BUDGET;
+const TOO_COMPLEX = "명령이 너무 복잡해 검사할 수 없습니다";
 
+// 주석을 아는 해석과 모르는 해석(0.7.3까지)을 둘 다 본다. 어느 쪽이든 위험한 명령을 찾으면 막는다.
+// 주석 판단이 셸과 어긋나는 자리(heredoc 본문의 # 등)가 있어도 숨은 명령을 놓치지 않으려는 것이다.
+// 주석을 모르는 해석은 따옴표가 닫히지 않아도 멈추지 않고 드러난 구간을 끝까지 검사한다.
+// 주석 규칙은 주석 속 아포스트로피 때문에 "따옴표가 닫히지 않음"으로 막히던 오탐을 푸는 데만 쓰인다
 function analyze(cmd, ps, depth) {
   if (depth > MAX_DEPTH) return "명령이 너무 깊게 중첩되어 검사할 수 없습니다";
-  if (--budget < 0) return "명령이 너무 복잡해 검사할 수 없습니다";
-  const { segs, unclosed } = split(cmd, ps);
-  if (unclosed && DANGER_WORDS.test(cmd)) return UNCLOSED;
+  if (depth === 0) budget = BUDGET;
+  if ((budget -= cmd.length + 1) < 0) return TOO_COMPLEX;
+  const a = split(cmd, ps, true);
+  const whyA = scan(cmd, ps, depth, a);
+  if ((whyA && whyA !== UNCLOSED) || !a.comments) return whyA;
+  if ((budget -= cmd.length + 1) < 0) return TOO_COMPLEX;
+  const whyB = scan(cmd, ps, depth, split(cmd, ps, false), true);
+  return whyB && whyB !== UNCLOSED ? whyB : whyA;
+}
+
+// full이면 따옴표가 닫히지 않아도 구간을 모두 검사한 뒤에 UNCLOSED를 돌려준다
+function scan(cmd, ps, depth, { segs, unclosed }, full = false) {
+  if (!full && unclosed && DANGER_WORDS.test(cmd)) return UNCLOSED;
 
   // 명령 전체에 걸친 패턴: iex (iwr ...) 처럼 괄호로 나뉜 원격 스크립트 실행
   const names = segs.map((s) => head(s.toks).name);
@@ -394,23 +447,21 @@ function analyze(cmd, ps, depth) {
     }
   }
 
-  // 문자열로 만든 스크립트 블록 [scriptblock]::Create('...') 의 인자를 다시 검사 (iex의 인자와 같게)
-  for (let i = 0; i < segs.length - 1; i++) {
-    if (segs[i].sep === "(" && segs[i].toks.some((t) => /scriptblock\]::create$/i.test(t))) {
-      const why = analyze(segs[i + 1].toks.join(" "), true, depth + 1);
-      if (why) return why;
-    }
-  }
-
   const vars = {};
   let piped = [];
-  for (const seg of segs) {
+  for (let i = 0; i < segs.length; i++) {
+    const seg = segs[i];
+    // 문자열로 만든 스크립트 블록 [scriptblock]::Create('...') / Create($c) 의 인자를 다시 검사 (iex의 인자와 같게)
+    if (seg.sep === "(" && i + 1 < segs.length && seg.toks.some((t) => /scriptblock\]::create$/i.test(t))) {
+      const why = analyze(segs[i + 1].toks.map((t) => expandVars(t, vars)).join(" "), true, depth + 1);
+      if (why) return why;
+    }
     const why = checkSeg(seg, piped, depth, vars);
     if (why) return why;
     recordVars(seg, vars, ps);
     piped = seg.sep === "|" ? piped.concat([seg]) : [];
   }
-  return null;
+  return unclosed && DANGER_WORDS.test(cmd) ? UNCLOSED : null;
 }
 
 // ---------- heredoc, here-string 예외 ----------
