@@ -47,11 +47,13 @@ claude plugin install cc-ready@cc-ready
 
 | 할 일 | 명령 |
 |---|---|
-| 큰 작업 전에 계획 | `/cc-ready:plan-feature 무엇을 할지` → plan.md에 계획을 적고 멈춤. 읽고 승인 |
+| 큰 작업 전에 계획 (큰 작업은 새 에이전트가 계획의 빈틈을 먼저 찾음) | `/cc-ready:plan-feature 무엇을 할지` → plan.md에 계획을 적고 멈춤. 읽고 승인 |
 | 구현 | `계획 승인. plan.md 다음 작업 구현해줘` |
-| 검증 (타입체크·린트·테스트 실제 실행) | `/cc-ready:verify` |
-| PR 전 자가 리뷰 | `/cc-ready:review-pr` |
+| 검증 (타입체크·린트·테스트 실제 실행, 명령으로 확인 안 되는 목표는 반증) | `/cc-ready:verify` |
+| PR 전 리뷰 (이 대화를 모르는 새 에이전트가 리뷰, 지적은 반증 후 남김) | `/cc-ready:review-pr` |
 | 커밋 (비밀값·브랜치 확인 후 나눠서) | `/cc-ready:commit` |
+
+반증은 선택 기능의 `verifier` 에이전트가 있으면 그것을 쓰고, 없으면 새 에이전트나 Claude가 직접 반대 증거를 찾습니다. 하위 에이전트를 쓰는 만큼 토큰이 더 들어서, 작은 변경과 작은 작업에서는 건너뜁니다.
 
 ## 선택 기능
 
