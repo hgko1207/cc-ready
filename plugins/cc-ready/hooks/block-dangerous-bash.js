@@ -53,6 +53,19 @@ function split(cmd, ps) {
       cur += n; has = true;
       continue;
     }
+    // 주석: 단어가 시작하는 자리(맨 앞, 공백, ; & | 뒤)의 # 부터 줄 끝까지. a#b, $(x)#, "x"# 의 # 는 주석이 아니다.
+    // 주석 안의 아포스트로피를 따옴표로 읽으면 다음 줄 명령이 따옴표 안에 묻혀 검사를 건너뛴다.
+    const wordStart = !has && (i === 0 || /[\s;&|]/.test(cmd[i - 1]));
+    if (c === "#" && wordStart) {
+      while (i + 1 < cmd.length && cmd[i + 1] !== "\n" && cmd[i + 1] !== "\r") i++;
+      continue;
+    }
+    // PowerShell 블록 주석 <# ... #>. 닫히지 않으면 나머지가 모두 주석이라 PowerShell은 아무것도 실행하지 않는다
+    if (ps && c === "<" && cmd[i + 1] === "#" && wordStart) {
+      const e = cmd.indexOf("#>", i + 2);
+      i = e < 0 ? cmd.length : e + 1;
+      continue;
+    }
     if (c === "'" || c === '"') { q = c; has = true; continue; }
     if (c === ";" || c === "\n" || c === "\r" || c === "(" || c === ")" || (!ps && c === "`")) { pushSeg(c); continue; }
     if (c === "&") {
@@ -293,6 +306,15 @@ function checkSeg(seg, piped, depth, vars) {
     if (args.length) return analyze(args.join(" "), true, depth + 1);
     if (piped.length) return "파이프로 받은 내용을 그대로 실행 (내용을 검사할 수 없음)";
   }
+  // Invoke-Command { ... } / -ScriptBlock { ... } 안의 명령. -ScriptBlock이 없으면 위치 인자 자리마다 본다
+  if (name === "invoke-command" || name === "icm") {
+    const k = args.findIndex((a) => /^-sc/i.test(a));
+    const starts = k >= 0 ? [k + 1] : args.map((a, j) => j).filter((j) => !args[j].startsWith("-")).slice(0, 8);
+    for (const j of starts) {
+      const why = analyze(args.slice(j).join(" "), true, depth + 1);
+      if (why) return why;
+    }
+  }
   if (name === "start-process") {
     return analyze(args.filter((a) => !a.startsWith("-")).join(" "), IS_PS, depth + 1);
   }
@@ -341,8 +363,12 @@ function recordVars(seg, vars, ps) {
   if (ps && t.length >= 3 && /^\$[A-Za-z_]\w*$/.test(t[0]) && t[1] === "=") vars[t[0].slice(1)] = t.slice(2).join(" ");
 }
 
+// 다시 검사하는 횟수의 상한. Invoke-Command처럼 여러 자리를 다시 보는 규칙이 겹쳐도 시간이 폭발하지 않게 한다
+let budget = 300;
+
 function analyze(cmd, ps, depth) {
   if (depth > MAX_DEPTH) return "명령이 너무 깊게 중첩되어 검사할 수 없습니다";
+  if (--budget < 0) return "명령이 너무 복잡해 검사할 수 없습니다";
   const { segs, unclosed } = split(cmd, ps);
   if (unclosed && DANGER_WORDS.test(cmd)) return UNCLOSED;
 
@@ -365,6 +391,14 @@ function analyze(cmd, ps, depth) {
         if (why) return why;
         k = t.indexOf("$(", k + 2);
       }
+    }
+  }
+
+  // 문자열로 만든 스크립트 블록 [scriptblock]::Create('...') 의 인자를 다시 검사 (iex의 인자와 같게)
+  for (let i = 0; i < segs.length - 1; i++) {
+    if (segs[i].sep === "(" && segs[i].toks.some((t) => /scriptblock\]::create$/i.test(t))) {
+      const why = analyze(segs[i + 1].toks.join(" "), true, depth + 1);
+      if (why) return why;
     }
   }
 

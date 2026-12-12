@@ -74,7 +74,10 @@ const bashBlock = [
   "echo / | grep / | xargs rm -rf", "ls / | grep -v proc | xargs rm -rf",
   // 0.7.1: 홈 폴더를 직접 적은 경로, Windows 디스크 초기화
   "rm -rf /c/Users/me", "rm -rf /c/Users/me/", "rm -rf /home/me", "rm -rf /Users/me", "rm -rf /root",
-  "cmd /c format D: /q", "cmd /c format.com D: /q"
+  "cmd /c format D: /q", "cmd /c format.com D: /q",
+  // 0.7.4: 주석 안의 아포스트로피가 다음 줄 명령을 따옴표 안으로 숨기지 않는다
+  "echo hi # it's fine\nrm -rf /\n# don't", "ls # it's\nrm -rf ~ # don't", "npm test; # it's\nrm -rf / # don't",
+  "echo x | # it's\nxargs rm -rf / # don't"
 ];
 const bashAllow = [
   "rm -rf ./build", "rm -rf node_modules", "rm -rf dist/*", "rm file.txt", "npm test", "git status",
@@ -94,7 +97,10 @@ const bashAllow = [
   "cat <<'EOF' > notes.md\nIt's fine.\nEOF", "git add a.txt && git commit -F - <<'EOF'\nfix: don't drop it\nEOF",
   "echo $((1<<2))",
   // 0.7.1: 홈 아래 폴더는 지울 수 있음
-  "rm -rf /home/me/project/build", "rm -rf /c/Users/me/project/dist"
+  "rm -rf /home/me/project/build", "rm -rf /c/Users/me/project/dist",
+  // 0.7.4: 주석은 명령이 아니다
+  "git status # don't worry", "npm test # it's ok", "echo '#not a comment' && npm test", "echo a#b",
+  "git commit -m \"fix\" # don't push yet"
 ];
 const psBlock = [
   "Remove-Item -Recurse -Force C:\\", "Remove-Item C:\\ -Recurse -Force", "Remove-Item -Path C:\\ -Recurse -Force",
@@ -123,7 +129,15 @@ const psBlock = [
   "Invoke-Expression -Command @'\n# don't\nRemove-Item -Recurse -Force C:\\\n'@",
   "git commit -m @'\ndon't\n'@\nRemove-Item -Recurse -Force C:\\",
   "Get-ChildItem ~ | ? { $_ } | Remove-Item -Recurse -Force", "Get-ChildItem C:\\ -Recurse -Exclude *.sys | Remove-Item -Recurse -Force",
-  "Get-ChildItem C:\\ -Recurse -Include * | Remove-Item -Recurse -Force"
+  "Get-ChildItem C:\\ -Recurse -Include * | Remove-Item -Recurse -Force",
+  // 0.7.4: 주석, 문자열로 만든 스크립트 블록, Invoke-Command 안의 명령
+  "Write-Host hi # it's\nRemove-Item -Recurse -Force C:\\ # don't", "<# it's #> Remove-Item -Recurse -Force C:\\",
+  "<# it's\n#> Remove-Item -Recurse -Force C:\\ # don't",
+  "$sb = [scriptblock]::Create('Remove-Item C:\\ -Recurse -Force'); $sb.Invoke()",
+  "& ([ScriptBlock]::Create('Remove-Item -Recurse -Force C:\\'))",
+  "[System.Management.Automation.ScriptBlock]::Create('Remove-Item -Recurse -Force C:\\').Invoke()",
+  "Invoke-Command -ScriptBlock { Remove-Item -Recurse -Force C:\\ }", "Invoke-Command { Remove-Item -Recurse -Force C:\\ }",
+  "icm -ComputerName localhost -ScriptBlock { Remove-Item -Recurse -Force C:\\ }"
 ];
 const psAllow = [
   "Remove-Item -Recurse -Force .\\dist", "Remove-Item -Force C:\\temp\\a.txt", "Remove-Item -Recurse -Force node_modules",
@@ -132,7 +146,10 @@ const psAllow = [
   // 0.7.1: here-string 본문은 데이터, 걸러서 지우는 정리 명령, 홈 아래 폴더
   "git commit -m @'\nfix: don't run git twice\n'@", "$body = @\"\nIt's fine; git rm later.\n\"@",
   "Get-ChildItem . -Recurse -Filter *.tmp | Remove-Item", "Get-ChildItem . -Recurse -Include *.log | Remove-Item",
-  "Remove-Item -Recurse -Force C:\\Users\\me\\project\\dist"
+  "Remove-Item -Recurse -Force C:\\Users\\me\\project\\dist",
+  // 0.7.4
+  "git status # don't worry", "<# it's a note #> dotnet build", "Invoke-Command -ScriptBlock { dotnet build }",
+  "$sb = [scriptblock]::Create('Get-Date'); $sb.Invoke()", "Write-Host 'a#b'"
 ];
 
 console.log("# 위험 명령 — 차단");
@@ -242,6 +259,16 @@ for (const c of longInputs) {
   const ms = Date.now() - t0;
   check(ms < 2000 && st !== null, `긴 입력 ${c.length}자 → ${ms}ms (exit ${st})`);
 }
+// 0.7.4: Invoke-Command를 겹치면 다시 검사할 자리가 곱으로 늘어난다. 상한에 걸리면 막는다
+const longPs = ["icm ".repeat(4500), "Invoke-Command { " + "Invoke-Command { ".repeat(1000) + "dotnet build" + " }".repeat(1001),
+  ("[scriptblock]::Create('x') ").repeat(700), "# " + "'".repeat(19000), ("<# x #> ").repeat(2400), "<#" + " #".repeat(9000)];
+for (const c of longPs) {
+  const t0 = Date.now();
+  const st = run("block-dangerous-bash.js", P, { tool_name: "PowerShell", tool_input: { command: c } }).status;
+  const ms = Date.now() - t0;
+  check(ms < 2000 && st !== null, `PS 긴 입력 ${c.length}자 → ${ms}ms (exit ${st})`);
+}
+check(run("block-dangerous-bash.js", P, { tool_name: "PowerShell", tool_input: { command: "icm ".repeat(4500) } }).status === 2, "PS Invoke-Command를 너무 겹치면 차단");
 check(run("block-dangerous-bash.js", P, { tool_name: "Bash", tool_input: { command: "echo " + "a".repeat(25000) } }).status === 2, "20,000자 넘는 명령은 차단");
 for (const d of [A, X]) fs.rmSync(d, { recursive: true, force: true });
 
