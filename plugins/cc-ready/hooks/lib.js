@@ -54,6 +54,7 @@ const DEFAULTS = {
   // 추가로 막을 Bash·PowerShell 명령 (정규식 문자열)
   blockedCommands: [],
   // 파일 수정 후 실행할 포맷 명령. 배열(권장) 또는 공백으로 나눌 문자열. {file} 자리에 파일 경로
+  // Claude가 파일을 고칠 때마다 확인 없이 실행된다. 남의 저장소를 열 때는 이 값이 무엇을 실행하는지 먼저 본다
   // 예: ["npx", "--no-install", "prettier", "--write", "{file}"]
   formatCommand: [],
   // 포맷 대상 확장자. 비우면 모든 파일
