@@ -36,8 +36,13 @@ const DEFAULT_PROTECTED = [
 ];
 // 기본 보호 목록 중 예외로 허용하는 파일 (값이 없는 예시 파일)
 const DEFAULT_ALLOWED = ["**/.env.example", "**/.env.sample", "**/.env.template"];
-// 이미 있으면 수정할 수 없는 팀 설정 파일 (새로 만드는 것은 허용)
+// 이미 있으면 수정할 수 없는 설정 파일 (새로 만드는 것은 허용). 프로젝트 밖 경로에도 적용한다
 const CONFIG_FILES = ["**/.claude/cc-ready.json", "**/.claude/team-ai.json", "**/.claude/settings.json", "**/.claude/settings.local.json"];
+// 이미 있으면 수정할 수 없는 개인 설정 파일. 여기서 훅을 끌 수 있다 (disableAllHooks, enabledPlugins)
+function userConfigFiles() {
+  const dir = process.env.CLAUDE_CONFIG_DIR || path.join(require("os").homedir(), ".claude");
+  return ["settings.json", "settings.local.json"].map((f) => path.resolve(dir, f));
+}
 const DEFAULT_BRANCHES = ["main", "master", "develop", "production", "prod", "release/*", "release-*"];
 
 const DEFAULTS = {
@@ -171,5 +176,5 @@ function matchPaths(input, filePath) {
 
 module.exports = {
   readInput, loadConfig, projectDir, globToRegExp, matchPaths, CONFIG_FILE,
-  DEFAULT_PROTECTED, DEFAULT_ALLOWED, CONFIG_FILES
+  DEFAULT_PROTECTED, DEFAULT_ALLOWED, CONFIG_FILES, userConfigFiles, CASE_INSENSITIVE
 };

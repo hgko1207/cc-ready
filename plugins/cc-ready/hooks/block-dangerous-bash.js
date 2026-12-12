@@ -12,6 +12,7 @@ if (!command) process.exit(0);
 const IS_PS = input.tool_name === "PowerShell";
 const MAX_LEN = 20000;
 const MAX_DEPTH = 6;
+const UNCLOSED = "따옴표가 닫히지 않아 해석할 수 없는 명령";
 
 function block(why) {
   process.stderr.write(
@@ -79,7 +80,7 @@ function split(cmd, ps) {
 }
 
 function base(t) {
-  return t.replace(/\\/g, "/").split("/").pop().toLowerCase().replace(/\.(exe|cmd|bat|ps1)$/, "");
+  return t.replace(/\\/g, "/").split("/").pop().toLowerCase().replace(/\.(exe|cmd|bat|ps1|com)$/, "");
 }
 
 // 앞에 붙는 키워드·래퍼를 건너뛰고 실제 명령어를 찾는다
@@ -138,9 +139,11 @@ function isRootish(tok) {
   let e = n.length;
   while (e > 0 && (n[e - 1] === "/" || n[e - 1] === "*" || n[e - 1] === ".")) e--;
   n = n.slice(0, e);
-  if (prefix) return n === "";
+  // 사용자 폴더 전체 또는 한 사람의 홈 폴더 (C:\Users\me, /c/Users/me, /home/me, /Users/me, /root)
+  if (prefix) return n === "" || /^\/users(\/[^/]+)?$/i.test(n);
   if (n === "" || n === "~") return true;
   if (/^\/[a-z]$/i.test(n)) return true; // Git Bash 드라이브 /c
+  if (/^(\/[a-z])?\/users(\/[^/]+)?$/i.test(n) || /^\/home(\/[^/]+)?$/.test(n) || n === "/root") return true;
   return /^\$(home|env:userprofile|env:homepath|env:homedrive|env:systemdrive|env:systemroot)$/i.test(n);
 }
 
@@ -190,6 +193,11 @@ function producesRoot(seg) {
     const starts = [];
     for (const a of args) { if (a.startsWith("-")) break; starts.push(a); }
     return starts.some(isRootish) && !args.some((a) => FIND_FILTERS.has(a));
+  }
+  // Get-ChildItem . -Recurse -Filter *.tmp 처럼 이름으로 걸러 내보내면 전체 목록이 아니다 (-Filter *, -Include * 는 제외)
+  if (["get-childitem", "gci", "ls", "dir"].includes(name)) {
+    const k = args.findIndex((a) => /^-(filt|incl)\w*$/i.test(a));
+    if (k >= 0 && args[k + 1] && !/^[*.]+$/.test(args[k + 1])) return false;
   }
   return targetsOf(name, args).some(isRootish);
 }
@@ -283,6 +291,7 @@ function checkSeg(seg, piped, depth, vars) {
   if (name === "iex" || name === "invoke-expression") {
     if (piped.some((p) => FETCH.has(head(p.toks).name))) return "인터넷에서 받은 스크립트 바로 실행";
     if (args.length) return analyze(args.join(" "), true, depth + 1);
+    if (piped.length) return "파이프로 받은 내용을 그대로 실행 (내용을 검사할 수 없음)";
   }
   if (name === "start-process") {
     return analyze(args.filter((a) => !a.startsWith("-")).join(" "), IS_PS, depth + 1);
@@ -308,7 +317,9 @@ function checkSeg(seg, piped, depth, vars) {
   if (name === "chmod" && args.some((a) => /^-[a-zA-Z]*R/.test(a) || a === "--recursive") && args.some((a) => /^0?777$/.test(a))) {
     return "전체 권한 개방";
   }
-  if (/^mkfs/.test(name) || name === "format-volume" || (name === "dd" && args.some((a) => /^of=\/dev\//.test(a)))) return "디스크 초기화";
+  if (/^mkfs/.test(name) || name === "format-volume" || name === "clear-disk" || name === "remove-partition" ||
+      (name === "dd" && args.some((a) => /^of=\/dev\//.test(a))) ||
+      (name === "format" && args.some((a) => /^[a-z]:\\?$/i.test(a)))) return "디스크 초기화";
   if ((name === "terraform" || name === "tofu") && ["apply", "destroy"].includes(args.find((a) => !a.startsWith("-")))) return "인프라 변경";
   if (name === "kubectl" && args.includes("delete")) return "클러스터 리소스 삭제";
   if (["npm", "pnpm", "yarn"].includes(name) && args.includes("publish") && !args.includes("--dry-run")) return "패키지 외부 배포";
@@ -333,7 +344,7 @@ function recordVars(seg, vars, ps) {
 function analyze(cmd, ps, depth) {
   if (depth > MAX_DEPTH) return "명령이 너무 깊게 중첩되어 검사할 수 없습니다";
   const { segs, unclosed } = split(cmd, ps);
-  if (unclosed && DANGER_WORDS.test(cmd)) return "따옴표가 닫히지 않아 해석할 수 없는 명령";
+  if (unclosed && DANGER_WORDS.test(cmd)) return UNCLOSED;
 
   // 명령 전체에 걸친 패턴: iex (iwr ...) 처럼 괄호로 나뉜 원격 스크립트 실행
   const names = segs.map((s) => head(s.toks).name);
@@ -368,11 +379,147 @@ function analyze(cmd, ps, depth) {
   return null;
 }
 
-let why = analyze(command, IS_PS, 0);
-if (!why) {
-  for (const s of config.blockedCommands || []) {
-    try { if (new RegExp(s, "i").test(command)) { why = `팀 규칙 (${s})`; break; } } catch { /* 잘못된 정규식은 설정 검증에서 걸러진다 */ }
+// ---------- heredoc, here-string 예외 ----------
+// 원래 검사가 "따옴표가 닫히지 않음" 하나로 막았을 때만 본다. 커밋, PR 메시지 본문의 don't 같은
+// 아포스트로피 때문에 막히던 오탐을 풀기 위한 것이다. 아래 조건을 하나라도 벗어나면 원래 판정(차단)을 그대로 둔다.
+//   - 본문을 문자 그대로 넘기는 형태만: Bash <<'EOF', <<"EOF", <<\EOF / PowerShell @'...'@
+//   - 명령은 데이터만 다루는 것뿐: git, gh, cat, tee 등 (셸, eval, source, iex는 안 됨)
+//   - 해석이 셸마다 갈리는 문법이 본문 밖에 없음: 주석, 중괄호, 백틱, ${ }, $[ ], $(( )), $' ', 프로세스 치환, 둥근 따옴표
+//   - heredoc은 MAX_DOCS개까지
+// 본문을 자리표시로 바꾼 나머지 명령은 원래 검사로 다시 본다 (git push --force 같은 것은 계속 막힌다).
+const DATA_ONLY_BASH = new Set(["git", "gh", "glab", "cat", "tee", "echo", "printf", "cd", "true", "pwd"]);
+const DATA_ONLY_PS = new Set(["git", "gh", "glab", "echo", "write-output", "write-host", "set-content", "add-content", "out-file", "cd", "set-location"]);
+const MAX_DOCS = 20;
+const DOC = "__CCREADY_DOC__";
+
+// from부터 한 줄씩 보며 조건에 맞는 줄을 찾는다. 찾으면 그 줄의 시작과 끝(줄바꿈 위치)
+function findLine(cmd, from, match) {
+  let s = from;
+  while (s < cmd.length) {
+    let e = cmd.indexOf("\n", s);
+    if (e < 0) e = cmd.length;
+    if (match(cmd.slice(s, e).replace(/\r$/, ""))) return { start: s, end: e };
+    s = e + 1;
   }
+  return null;
 }
+
+// Bash: 따옴표 붙은 heredoc의 본문을 떼어 낸다. 모르는 문법을 만나면 null
+function stripBashDocs(cmd) {
+  let out = "", i = 0, count = 0, pending = [];
+  const stack = [];
+  while (i < cmd.length) {
+    const c = cmd[i];
+    const ctx = stack[stack.length - 1];
+    if (ctx === "'") { if (c === "'") stack.pop(); out += c; i++; continue; }
+    if (c === "`") return null;
+    if (c === "$") {
+      const n = cmd[i + 1];
+      if (n === "{" || n === "[" || n === "'" || (n === "(" && cmd[i + 2] === "(")) return null;
+      if (n === "(") { stack.push("("); out += "$("; i += 2; continue; }
+    }
+    if (c === "\\") { out += cmd.slice(i, i + 2); i += 2; continue; }
+    if (ctx === '"') { if (c === '"') stack.pop(); out += c; i++; continue; }
+    // 여기부터 따옴표 밖
+    if (c === "#" || c === "{" || c === "}") return null;
+    if ((c === "<" || c === ">" || c === "(") && cmd[i + 1] === "(") return null;
+    if (c === "'" || c === '"' || c === "(") { stack.push(c); out += c; i++; continue; }
+    if (c === ")") { if (ctx !== "(") return null; stack.pop(); out += c; i++; continue; }
+    if (c === "<" && cmd[i + 1] === "<") {
+      if (cmd[i + 2] === "<") { out += "<<<"; i += 3; continue; }
+      const m = /^<<(-?)[ \t]*(?:'([A-Za-z_]\w*)'|"([A-Za-z_]\w*)"|\\([A-Za-z_]\w*))(?=[ \t\r\n;|&)<>]|$)/.exec(cmd.slice(i, i + 100));
+      if (!m || ++count > MAX_DOCS) return null;
+      pending.push({ delim: m[2] || m[3] || m[4], dash: m[1] === "-", at: out.length, len: m[0].length });
+      out += m[0]; i += m[0].length; continue;
+    }
+    if (c === "\n" && pending.length) {
+      // 줄이 끝나면 본문들이 순서대로 이어진다
+      let pos = i + 1;
+      for (const p of pending) {
+        const f = findLine(cmd, pos, (l) => (p.dash ? l.replace(/^\t+/, "") : l) === p.delim);
+        if (!f) return null;
+        pos = f.end + 1;
+      }
+      for (let k = pending.length - 1; k >= 0; k--) {
+        out = out.slice(0, pending[k].at) + "<<" + DOC + out.slice(pending[k].at + pending[k].len);
+      }
+      out += "\n"; i = pos; pending = [];
+      continue;
+    }
+    out += c; i++;
+  }
+  return pending.length || stack.length ? null : out;
+}
+
+// PowerShell: @'...'@ 본문을 떼어 낸다. 모르는 문법을 만나면 null
+function stripPsDocs(cmd) {
+  if (/[‘-„]/.test(cmd)) return null; // 둥근 따옴표도 PowerShell에서는 따옴표다
+  let out = "", i = 0, count = 0;
+  const stack = [];
+  while (i < cmd.length) {
+    const c = cmd[i];
+    const ctx = stack[stack.length - 1];
+    if (ctx === "'") { if (c === "'") stack.pop(); out += c; i++; continue; }
+    if (c === "`" || (c === "$" && cmd[i + 1] === "(")) return null;
+    if (ctx === '"') { if (c === '"') stack.pop(); out += c; i++; continue; }
+    // 여기부터 따옴표 밖
+    if (c === "@" && cmd[i + 1] === "'") {
+      // @' 뒤는 줄 끝까지 공백만, 닫는 '@ 는 줄 맨 앞. 앞에 공백이 있는 '@ 줄이 먼저 나오면 버전마다 해석이 달라 포기
+      const nl = cmd.indexOf("\n", i);
+      if (nl < 0 || !/^[ \t\r]*$/.test(cmd.slice(i + 2, nl)) || ++count > MAX_DOCS) return null;
+      const f = findLine(cmd, nl + 1, (l) => l.trimStart().startsWith("'@"));
+      if (!f || !cmd.startsWith("'@", f.start)) return null;
+      out += " " + DOC + " "; i = f.start + 2;
+      continue;
+    }
+    if ((c === "@" && cmd[i + 1] === '"') || c === "#" || c === "{" || c === "}") return null;
+    if (c === "'" || c === '"') { stack.push(c); out += c; i++; continue; }
+    out += c; i++;
+  }
+  return stack.length ? null : out;
+}
+
+// 예외 조건을 모두 만족하면 본문을 뺀 명령을, 아니면 null
+function withoutDocs(cmd, ps) {
+  if (cmd.includes(DOC)) return null;
+  const outer = ps ? stripPsDocs(cmd) : stripBashDocs(cmd);
+  if (!outer || !outer.includes(DOC)) return null;
+  const { segs, unclosed } = split(outer, ps);
+  if (unclosed) return null;
+  const allowed = ps ? DATA_ONLY_PS : DATA_ONLY_BASH;
+  for (const s of segs) {
+    if (!allowed.has(head(s.toks).name)) return null;
+    // 따옴표 안의 "$(cat <<EOF ...)" 는 cat 하나만
+    for (const t of s.toks) {
+      let k = t.indexOf("$(");
+      while (k >= 0) {
+        const end = t.indexOf(")", k);
+        const inner = t.slice(k + 2, end < 0 ? t.length : end);
+        if (inner.includes("$(")) return null;
+        if (split(inner, ps).segs.some((x) => head(x.toks).name !== "cat")) return null;
+        k = t.indexOf("$(", k + 2);
+      }
+    }
+  }
+  return outer;
+}
+
+function decide() {
+  let why = analyze(command, IS_PS, 0);
+  if (why === UNCLOSED) {
+    const outer = withoutDocs(command, IS_PS);
+    if (outer !== null) why = analyze(outer, IS_PS, 0);
+  }
+  if (!why) {
+    for (const s of config.blockedCommands || []) {
+      try { if (new RegExp(s, "i").test(command)) { why = `팀 규칙 (${s})`; break; } } catch { /* 잘못된 정규식은 설정 검증에서 걸러진다 */ }
+    }
+  }
+  return why;
+}
+
+// 검사 중 예외가 나면 막는다. 훅이 오류로 끝나면(종료 코드 1) Claude Code는 명령을 그대로 실행한다
+let why;
+try { why = decide(); } catch (e) { why = `검사 중 오류가 나서 막았습니다 (${e && e.message})`; }
 if (why) block(why);
 process.exit(0);

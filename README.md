@@ -87,7 +87,7 @@ test/run-hook-tests.js        훅 테스트
 - **업데이트**: 터미널에서 `claude plugin marketplace update cc-ready` → `claude plugin update cc-ready@cc-ready` → 대화 새로 열기.
 - **훅과 권한 규칙은 실수 방지 장치이지 보안 경계가 아닙니다.** 스크립트를 통한 간접 접근이나 새로운 우회 표기까지 모두 막지는 못합니다. 비밀값은 저장소 밖에 두세요.
 - 기본 보호 목록(`.env`, 키 파일, `secrets/`, `.git/`)과 보호 브랜치(main, master 등)는 훅에 들어 있어 팀 설정으로 풀 수 없습니다. 저장소에만 필요한 보호는 `.claude/cc-ready.json`에 더합니다.
-- 설정 파일(`.claude/settings*.json`, `.claude/cc-ready.json`)은 Claude가 고칠 수 없게 막혀 있습니다. 안전장치를 Claude가 스스로 풀지 못하게 하려는 것이라 사람이 편집기로 고칩니다.
+- 설정 파일(`.claude/settings*.json`, `.claude/cc-ready.json`, 개인 설정 `~/.claude/settings.json` 포함)은 이미 있으면 Claude가 고칠 수 없게 막혀 있습니다. 여기서 안전장치를 끌 수 있어서, Claude가 스스로 풀지 못하게 하려는 것입니다. 사람이 편집기로 고칩니다.
 - 회사망에서 GitHub에 접근할 수 없으면 [docs/QUICKSTART.md](docs/QUICKSTART.md)의 "GitHub에 접근할 수 없을 때".
 - Windows 팀은 [docs/vscode-windows.md](docs/vscode-windows.md)를 한 번 보세요.
 
