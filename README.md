@@ -32,6 +32,20 @@ claude plugin install cc-ready@cc-ready
 
 **3. 커밋**: 만들어진 파일을 커밋하고 push합니다. 팀이라면 이제 팀원 모두에게 적용됩니다.
 
+### 세팅이 만드는 파일
+
+| 파일 | 담는 것 | 이미 있으면 |
+|---|---|---|
+| `CLAUDE.md` | 검증 명령, 원칙, 작업 방식, 하지 말 것 | 빠진 섹션만 더함 |
+| `AGENTS.md` (다른 AI 도구도 쓸 때만) | 도구 공통 규칙. CLAUDE.md가 `@AGENTS.md`로 가져옴 | 빠진 섹션만 더함 |
+| `plan.md` | 다음 작업과 완료 목록 | 내용은 그대로, 빠진 섹션 제목만 더함 |
+| `.claude/settings.json` | 허용, 확인, 금지 권한 | 합친 내용을 보여 주고 사람이 적용 |
+| `.claude/cc-ready.json` | 저장소 보호 경로, 보호 브랜치, 포맷 명령 | 합친 내용을 보여 주고 사람이 적용 |
+| `.claude/rules/<스택>.md` | 언어별 규칙 | 그대로 둠 |
+| `.vscode/settings.json`, `extensions.json` | Claude Code 확장 설정, 추천 확장 | 필요한 키만 더함 |
+| `.gitignore` | 개인 설정 파일 제외 | 없는 줄만 더함 |
+| `docs/ai-workflow.md`, `docs/ai-cost-guide.md` | 작업 순서, 비용 안내 | 그대로 둠 |
+
 ## 나는 누구인가
 
 | 나는 | 할 일 |
@@ -65,7 +79,7 @@ claude plugin install cc-ready@cc-ready
 | 안전망 먼저, 작은 단계 리팩터링 | `/cc-ready-extras:refactor 대상` |
 | 커밋·검증 확인 후 push와 PR 만들기 | `/cc-ready-extras:open-pr` |
 | 코드 변경으로 틀린 문서 고치기 | `/cc-ready-extras:update-docs` |
-| 프로젝트 전체 점검과 점수표 (기능, 디자인, 사용성, 코드, 주석, 보안 등 10개 영역, 직전과 비교) | `/cc-ready-extras:audit` (코드만 빠르게: `--quick`) |
+| 프로젝트 전체 점검과 점수표 (기능, 디자인, 사용성, 코드, 주석, 보안 등 10개 영역, 직전과 비교. 10분쯤 걸리고 토큰이 많이 듦) | `/cc-ready-extras:audit` (코드만 빠르게: `--quick`) |
 | 지적이 맞는지 반대로 검증 | `verifier 에이전트로 이 지적이 맞는지 확인해줘` |
 
 ## 들어 있는 것
@@ -86,6 +100,10 @@ test/run-hook-tests.js        훅 테스트
 
 ## 알아둘 것
 
+- **설치하면 훅은 모든 저장소에서 켜집니다.** `/cc-ready:setup`을 하지 않은 저장소에서도 기본 보호 목록(`.env`, 키 파일 등)과 위험 명령 차단이 동작합니다. 포맷은 `formatCommand`를 적은 저장소에서만 돕니다.
+  - 한 저장소에서만 끄기: 그 저장소 폴더의 터미널에서 `claude plugin disable cc-ready@cc-ready --scope local` (`.claude/settings.local.json`에 적히고 커밋되지 않음). 다시 켜기는 `enable`.
+  - 모든 저장소에서 끄기: `claude plugin disable cc-ready@cc-ready`
+- **`formatCommand`는 Claude가 파일을 고칠 때마다 확인 없이 실행됩니다.** 남이 만든 저장소를 열 때는 `.claude/cc-ready.json`의 `formatCommand`가 무엇을 실행하는지 먼저 보세요. 저장소 안의 스크립트를 가리키면 그 스크립트가 매번 돕니다.
 - **업데이트**: 터미널에서 `claude plugin marketplace update cc-ready` → `claude plugin update cc-ready@cc-ready` → 대화 새로 열기.
 - **훅과 권한 규칙은 실수 방지 장치이지 보안 경계가 아닙니다.** 스크립트를 통한 간접 접근이나 새로운 우회 표기까지 모두 막지는 못합니다. 비밀값은 저장소 밖에 두세요.
 - 기본 보호 목록(`.env`, 키 파일, `secrets/`, `.git/`)과 보호 브랜치(main, master 등)는 훅에 들어 있어 팀 설정으로 풀 수 없습니다. 저장소에만 필요한 보호는 `.claude/cc-ready.json`에 더합니다.
