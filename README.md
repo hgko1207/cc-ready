@@ -105,7 +105,7 @@ test/run-hook-tests.js        훅 테스트
   - 모든 저장소에서 끄기: `claude plugin disable cc-ready@cc-ready`
 - **`formatCommand`는 Claude가 파일을 고칠 때마다 확인 없이 실행됩니다.** 남이 만든 저장소를 열 때는 `.claude/cc-ready.json`의 `formatCommand`가 무엇을 실행하는지 먼저 보세요. 저장소 안의 스크립트를 가리키면 그 스크립트가 매번 돕니다.
 - **업데이트**: 터미널에서 `claude plugin marketplace update cc-ready` → `claude plugin update cc-ready@cc-ready` → 대화 새로 열기.
-- **훅과 권한 규칙은 실수 방지 장치이지 보안 경계가 아닙니다.** 스크립트를 통한 간접 접근이나 새로운 우회 표기까지 모두 막지는 못합니다. 비밀값은 저장소 밖에 두세요.
+- **훅과 권한 규칙은 실수 방지 장치이지 보안 경계가 아닙니다.** 명령 한 줄만 보므로, 파일에 써 둔 스크립트를 실행하면 그 안은 검사하지 않습니다. 새로운 우회 표기까지 모두 막지도 못합니다. 비밀값은 저장소 밖에 두세요.
 - 기본 보호 목록(`.env`, 키 파일, `secrets/`, `.git/`)과 보호 브랜치(main, master 등)는 훅에 들어 있어 팀 설정으로 풀 수 없습니다. 저장소에만 필요한 보호는 `.claude/cc-ready.json`에 더합니다.
 - 설정 파일(`.claude/settings*.json`, `.claude/cc-ready.json`, 개인 설정 `~/.claude/settings.json` 포함)은 이미 있으면 Claude가 고칠 수 없게 막혀 있습니다. 여기서 안전장치를 끌 수 있어서, Claude가 스스로 풀지 못하게 하려는 것입니다. 사람이 편집기로 고칩니다.
 - 회사망에서 GitHub에 접근할 수 없으면 [docs/QUICKSTART.md](docs/QUICKSTART.md)의 "GitHub에 접근할 수 없을 때".
