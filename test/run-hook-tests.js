@@ -511,7 +511,7 @@ const tpl = path.join(kit, "plugins", "cc-ready", "skills", "setup", "templates"
 fs.copyFileSync(path.join(tpl, "plan.md"), path.join(R, "plan.md"));
 fs.copyFileSync(path.join(tpl, "CLAUDE.md"), path.join(R, "CLAUDE.md"));
 let out = run("reinject-rules.js", R, { hook_event_name: "SessionStart", source: "compact" }).stdout;
-check(!out.includes("작업 제목"), "템플릿 plan.md 주석 속 예시는 할 일로 넣지 않음");
+check(!out.includes("무엇이 되는 일인지"), "템플릿 plan.md 주석 속 예시는 할 일로 넣지 않음");
 check(!out.includes("배포 결과물") && !out.includes("환경변수를 설정"),"템플릿 plan.md의 출시 전 확인 줄은 할 일로 넣지 않음");
 check(out.includes("## 하지 말 것"), "reinjectSections에 적은 섹션 포함");
 check(!out.includes("## 작업 진행 방식"), "적지 않은 섹션은 제외");
