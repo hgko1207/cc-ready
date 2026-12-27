@@ -30,29 +30,29 @@ claude plugin install cc-ready@cc-ready
 
 저장소를 읽고 CLAUDE.md, 권한, 안전장치, VS Code 설정을 만들어 줍니다. 이미 있는 파일은 덮어쓰지 않고 합칩니다. 바꿀 내용만 먼저 보려면 `/cc-ready:setup --dry-run`. Codex 같은 다른 AI 도구도 같이 쓰면 공통 규칙을 `AGENTS.md`에 두고 CLAUDE.md가 `@AGENTS.md`로 가져오게 세팅합니다(세팅 중에 한 번 묻습니다).
 
-**3. 커밋**: 만들어진 파일을 커밋하고 push합니다. 팀이라면 이제 팀원 모두에게 적용됩니다.
+**3. 커밋**: 만들어진 파일을 커밋하고 push합니다. 팀이라면 규칙(CLAUDE.md)과 권한 설정은 이 커밋으로 팀원에게 공유됩니다. **플러그인(안전장치와 `/cc-ready:...` 명령)은 커밋으로 설치되지 않습니다.** 팀원마다 자기 PC에서 1단계 두 줄을 한 번 실행해야 켜집니다.
 
 ### 세팅이 만드는 파일
 
 | 파일 | 담는 것 | 이미 있으면 |
 |---|---|---|
-| `CLAUDE.md` | 검증 명령, 원칙, 작업 방식, 하지 말 것 | 빠진 섹션만 더함 |
+| `CLAUDE.md` | 검증 명령, 원칙, 작업 방식, 하지 말 것 (코드가 없는 문서 폴더는 폴더 목적, 구조, 작성 규칙, 넣지 말 것) | 빠진 섹션만 더함 |
 | `AGENTS.md` (다른 AI 도구도 쓸 때만) | 도구 공통 규칙. CLAUDE.md가 `@AGENTS.md`로 가져옴 | 빠진 섹션만 더함 |
 | `plan.md` | 다음 작업과 완료 목록 | 내용은 그대로, 빠진 섹션 제목만 더함 |
 | `.claude/settings.json` | 허용, 확인, 금지 권한 | 합친 내용을 보여 주고 사람이 적용 |
 | `.claude/cc-ready.json` | 저장소 보호 경로, 보호 브랜치, 포맷 명령 | 합친 내용을 보여 주고 사람이 적용 |
-| `.claude/rules/<스택>.md` | 언어별 규칙 | 그대로 둠 |
-| `.vscode/settings.json`, `extensions.json` | Claude Code 확장 설정, 추천 확장 | 필요한 키만 더함 |
+| `.claude/rules/<스택>.md` (코드가 있을 때만) | 언어별 규칙 | 그대로 둠 |
+| `.vscode/settings.json`, `extensions.json` (코드가 있을 때만) | Claude Code 확장 설정, 추천 확장 | 필요한 키만 더함 |
 | `.gitignore` | 개인 설정 파일 제외 | 없는 줄만 더함 |
-| `docs/ai-workflow.md`, `docs/ai-cost-guide.md` | 작업 순서, 비용 안내 | 그대로 둠 |
+| `docs/ai-workflow.md`, `docs/ai-cost-guide.md` (팀이 같이 쓸 때만) | 작업 순서, 비용 안내 | 그대로 둠 |
 
 ## 나는 누구인가
 
 | 나는 | 할 일 |
 |---|---|
 | 혼자 쓰는 개인 | 위 1~3단계. 끝 |
-| 팀 리드 | 팀 저장소에서 1~3단계 |
-| 팀원 (누가 이미 세팅한 저장소) | 저장소를 받아 VS Code로 열고 **신뢰** → 플러그인 설치 안내가 뜨면 **승인**. 안 뜨면 1단계 두 줄 실행 |
+| 팀 리드 | 팀 저장소에서 1~3단계. 팀원에게 아래 줄을 알려 줌 |
+| 팀원 (누가 이미 세팅한 저장소) | 저장소를 받아 VS Code로 열고 **신뢰** → 1단계 두 줄을 PC마다 한 번 실행 → 대화 새로 열기. 설치하기 전에는 안전장치가 꺼져 있습니다 |
 | 회사 PC에서도 쓰고 싶다 | 회사 PC에서 1단계만 다시. 회사망에서 GitHub가 막혀 있으면 [QUICKSTART](docs/QUICKSTART.md)의 "GitHub에 접근할 수 없을 때" |
 
 설치하거나 업데이트한 뒤에는 Claude 대화를 **새로 열어야** 적용됩니다. 세팅 과정을 자세히 보려면 [docs/QUICKSTART.md](docs/QUICKSTART.md).
@@ -76,7 +76,7 @@ claude plugin install cc-ready@cc-ready
 | 기능 | 명령 |
 |---|---|
 | 근본 원인부터 찾는 버그 수정 | `/cc-ready-extras:fix-issue 증상` |
-| 안전망 먼저, 작은 단계 리팩터링 | `/cc-ready-extras:refactor 대상` |
+| 앞뒤 결과를 비교하며 하는 리팩터링 | `/cc-ready-extras:refactor 대상` |
 | 커밋·검증 확인 후 push와 PR 만들기 | `/cc-ready-extras:open-pr` |
 | 코드 변경으로 틀린 문서 고치기 | `/cc-ready-extras:update-docs` |
 | 프로젝트 전체 점검과 점수표 (기능, 디자인, 사용성, 코드, 주석, 보안 등 10개 영역, 직전과 비교. 10분쯤 걸리고 토큰이 많이 듦) | `/cc-ready-extras:audit` (코드만 빠르게: `--quick`) |
@@ -105,8 +105,10 @@ test/run-hook-tests.js        훅 테스트
   - 모든 저장소에서 끄기: `claude plugin disable cc-ready@cc-ready`
 - **`formatCommand`는 Claude가 파일을 고칠 때마다 확인 없이 실행됩니다.** 남이 만든 저장소를 열 때는 `.claude/cc-ready.json`의 `formatCommand`가 무엇을 실행하는지 먼저 보세요. 저장소 안의 스크립트를 가리키면 그 스크립트가 매번 돕니다.
 - **업데이트**: 터미널에서 `claude plugin marketplace update cc-ready` → `claude plugin update cc-ready@cc-ready` → 대화 새로 열기.
-- **훅과 권한 규칙은 실수 방지 장치이지 보안 경계가 아닙니다.** 명령 한 줄만 보므로, 파일에 써 둔 스크립트를 실행하면 그 안은 검사하지 않습니다. 새로운 우회 표기까지 모두 막지도 못합니다. 비밀값은 저장소 밖에 두세요.
-- 기본 보호 목록(`.env`, 키 파일, `secrets/`, `.git/`)과 보호 브랜치(main, master 등)는 훅에 들어 있어 팀 설정으로 풀 수 없습니다. 저장소에만 필요한 보호는 `.claude/cc-ready.json`에 더합니다.
+  - 선택 기능도 설치했다면 따로 올립니다: `claude plugin update cc-ready-extras@cc-ready`
+  - 저장소 범위(`--scope project`)로 설치했다면 그 저장소 폴더에서 `claude plugin update cc-ready@cc-ready --scope project`. 어떤 범위로 설치했는지는 `claude plugin list`로 봅니다.
+- **훅과 권한 규칙은 실수 방지 장치이지 보안 경계가 아닙니다.** 명령 한 줄만 보므로, 파일에 써 둔 스크립트를 실행하면 그 안은 검사하지 않습니다. 보호 파일에 쓰는 것도 같아서, `python -c` 코드나 스크립트 안에서 쓰거나 경로가 값을 알 수 없는 변수이면 막지 못합니다. 새로운 우회 표기까지 모두 막지도 못합니다. 비밀값은 저장소 밖에 두세요.
+- 기본 보호 목록(`.env`, 키 파일, `secrets/`, `.git/`)과 보호 브랜치(main, master 등)는 훅에 들어 있어 팀 설정으로 풀 수 없습니다. 파일 수정 도구뿐 아니라 셸 명령(`echo ... > .env`, `sed -i`, `cp`, `rm`, `Set-Content` 등)으로 쓰거나 지우는 것도 막습니다. 그래서 `cp .env.example .env`도 사람이 터미널에서 직접 합니다. 저장소에만 필요한 보호는 `.claude/cc-ready.json`에 더합니다.
 - 설정 파일(`.claude/settings*.json`, `.claude/cc-ready.json`, 개인 설정 `~/.claude/settings.json` 포함)은 이미 있으면 Claude가 고칠 수 없게 막혀 있습니다. 여기서 안전장치를 끌 수 있어서, Claude가 스스로 풀지 못하게 하려는 것입니다. 사람이 편집기로 고칩니다.
 - 회사망에서 GitHub에 접근할 수 없으면 [docs/QUICKSTART.md](docs/QUICKSTART.md)의 "GitHub에 접근할 수 없을 때".
 - Windows 팀은 [docs/vscode-windows.md](docs/vscode-windows.md)를 한 번 보세요.

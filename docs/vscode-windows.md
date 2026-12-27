@@ -5,7 +5,7 @@
 ## 설치
 
 - VS Code 확장(anthropic.claude-code)만 설치하면 터미널의 `claude` 명령은 생기지 않는다. 플러그인 설치·`claude doctor` 같은 CLI 작업을 하려면 CLI를 따로 설치한다.
-- 훅이 Node.js로 실행되므로 팀원 PC에 Node가 있어야 한다. 없으면 훅이 실패한다.
+- 훅이 Node.js로 실행되므로 팀원 PC마다 Node가 있어야 한다. **Node가 없으면 안전장치가 조용히 꺼진다.** 오류 창도 뜨지 않으니 `node --version`으로 확인한다.
 
 ## 권한 규칙은 Bash와 PowerShell을 같이 쓴다
 
@@ -30,13 +30,15 @@ VS Code 확장은 새 대화의 권한 모드를 사용자 설정(`claudeCode.in
 
 ## managed settings (조직 차원 강제)
 
-회사 IT가 PC에 배포하는 설정으로, 개인 설정보다 우선하고 팀원이 풀 수 없다. Windows는 `C:\ProgramData\ClaudeCode\managed-settings.json`이다. 다음을 넣을 수 있다.
+회사 IT가 PC에 배포하는 설정으로, 개인 설정보다 우선하고 팀원이 풀 수 없다. Windows는 `C:\Program Files\ClaudeCode\managed-settings.json`이다. 예전 위치인 `C:\ProgramData\ClaudeCode\`는 읽지 않으니, 거기 둔 파일이 있으면 옮긴다. 다음을 넣을 수 있다.
 
 - `permissions.disableBypassPermissionsMode: "disable"`
 - `permissions.defaultMode` (시작 모드)
 - `strictKnownMarketplaces` (허용한 마켓플레이스만 설치)
 
-배포는 회사 IT 정책(GPO, MDM)을 따른다. 공식 문서에서 현재 키 이름을 확인한 뒤 적용한다.
+Claude Team이나 Enterprise 요금제면 PC마다 파일을 두지 않고 관리자 화면(**Organization settings > Claude Code > Managed settings**)에서 같은 설정을 넣을 수 있다. 공식 문서 이름은 server-managed settings다.
+
+파일로 배포할 때는 회사 IT 정책(GPO, MDM)을 따른다. 공식 문서에서 현재 키 이름을 확인한 뒤 적용한다.
 
 ## 샌드박스가 없는 환경
 
