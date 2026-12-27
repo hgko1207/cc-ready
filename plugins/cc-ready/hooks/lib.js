@@ -175,7 +175,46 @@ function matchPaths(input, filePath) {
   return out;
 }
 
-module.exports = {
-  readInput, loadConfig, projectDir, globToRegExp, matchPaths, CONFIG_FILE,
-  DEFAULT_PROTECTED, DEFAULT_ALLOWED, CONFIG_FILES, userConfigFiles, CASE_INSENSITIVE
-};
+const compiled = new Map();
+function findGlob(globs, p) {
+  return globs.find((g) => {
+    if (!compiled.has(g)) compiled.set(g, globToRegExp(g));
+    return compiled.get(g).test(p);
+  });
+}
+
+// 이 경로를 고치면 안 되는가. Edit, Write 훅과 셸 명령 훅이 같이 쓴다. 괜찮으면 null
+//   { kind: "path", path, rule }           기본 보호 목록이나 팀이 추가한 보호 목록
+//   { kind: "config", path, which }        이미 있는 Claude Code 설정 파일
+// remove는 지우거나 옮겨 없애는 경우. 저장소 안의 폴더(.git, secrets)를 통째로 지우면 그 안의 보호 파일도 사라지므로 폴더도 본다.
+// 저장소 밖(임시 폴더에 복사한 .git 등)은 파일 이름이 보호 목록에 있을 때만 본다
+function protectedHit(input, config, target, remove = false) {
+  const norm = (p) => (CASE_INSENSITIVE ? p.toLowerCase() : p);
+  for (const m of matchPaths(input, target)) {
+    // 프로젝트 밖 경로는 "**/"로 시작하는 규칙(어디서나 적용)만 본다
+    const anywhere = (globs) => globs.filter((g) => m.inside || g.startsWith("**/"));
+    // 멈춘 git이 남긴 잠금 파일(.git/index.lock)은 지울 수 있다
+    if (remove && /(^|\/)\.git\/(.*\/)?[^/]+\.lock$/.test(m.path)) continue;
+    for (const p of remove && m.inside ? [m.path, m.path + "/x"] : [m.path]) {
+      // 1) 기본 보호 목록: 내장 예외만 적용 (팀 설정으로 풀 수 없음)
+      const hitDefault = !findGlob(DEFAULT_ALLOWED, p) && findGlob(anywhere(DEFAULT_PROTECTED), p);
+      // 2) 팀이 추가한 보호 목록: 팀 예외 적용
+      const hitTeam = !findGlob(config.allowPaths, p) && findGlob(anywhere(config.protectedPaths), p);
+      if (hitDefault || hitTeam) return { kind: "path", path: m.path, rule: hitDefault || hitTeam };
+    }
+    // 3) Claude Code 설정 파일: 새로 만드는 것은 허용, 이미 있으면 수정 금지 (여기서 안전장치를 끌 수 있다).
+    //    프로젝트 밖도 막는다. 개인 설정을 다른 경로 표기로 적어 고치는 길을 막기 위해서다
+    const isClaudeDir = remove && /(^|\/)\.claude$/i.test(m.abs.split(path.sep).join("/"));
+    const files = isClaudeDir ? CONFIG_FILES.map((g) => path.join(m.abs, path.basename(g))) : [m.abs];
+    for (const abs of files) {
+      const personal = userConfigFiles().some((u) => norm(u) === norm(abs));
+      if ((personal || findGlob(CONFIG_FILES, abs.split(path.sep).join("/"))) && fs.existsSync(abs)) {
+        const which = personal ? "개인 Claude Code 설정 파일" : m.inside ? "이 저장소의 Claude Code 설정 파일" : "다른 폴더의 Claude Code 설정 파일";
+        return { kind: "config", path: m.inside ? m.path : m.abs, which };
+      }
+    }
+  }
+  return null;
+}
+
+module.exports = { readInput, loadConfig, projectDir, globToRegExp, protectedHit, CONFIG_FILE };
