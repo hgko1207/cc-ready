@@ -1,6 +1,6 @@
 ---
 name: setup
-description: 이 저장소에 팀 표준 Claude Code 세팅을 적용한다. 스택과 명령을 감지해 CLAUDE.md(Codex 등과 같이 쓰면 AGENTS.md도)·plan.md·권한·훅 설정·VS Code 설정을 만들거나 기존 파일에 병합한다. 저장소에 처음 도입할 때 한 번 실행한다.
+description: 지금 연 저장소에 cc-ready 세팅을 넣는다. 스택과 명령을 감지해 CLAUDE.md(Codex 등과 같이 쓰면 AGENTS.md도)·plan.md·권한·훅 설정·VS Code 설정을 만들거나 기존 파일에 병합한다. 저장소에 처음 도입할 때 한 번 실행한다.
 disable-model-invocation: true
 argument-hint: "[--dry-run]"
 ---
@@ -9,15 +9,13 @@ argument-hint: "[--dry-run]"
 
 `${CLAUDE_SKILL_DIR}/templates/`를 기준으로 현재 저장소에 팀 세팅을 적용한다. (치환되지 않았다면 이 SKILL.md가 있는 폴더의 `templates/`다.)
 
-**원칙**
-- 기존 파일은 덮어쓰지 않는다. 항상 병합한다.
-- 코드에서 확인한 것만 쓴다. 확인 못 한 것은 사용자에게 묻거나 `{{...}}`로 남기고 보고한다.
-- 명령은 실제로 실행해 확인한 것만 "검증 명령"에 쓴다.
-- 인자에 `--dry-run`이 있으면 파일을 쓰지 않고 무엇을 바꿀지만 보고한다.
+인자에 `--dry-run`이 있으면 파일을 쓰지 않고 무엇을 바꿀지만 보고한다.
+
+저장소를 봐도 알 수 없는 값은 보고 맨 위의 "팀이 정할 것"에 모은다. 파일에는 `{{...}}`로 남기거나 사용자에게 묻는다. 그럴듯하게 지어 적으면 읽는 사람이 사실로 안다. 있던 파일은 통째로 다시 쓰지 않는다. 파일마다 무엇을 더하는지는 3번의 표를 따른다.
 
 ## 1. 사전 확인
 
-1. git 저장소인지, 작업 트리가 깨끗한지 확인한다. 변경이 있으면 알리고 계속할지 묻는다.
+1. git 저장소인지 보고, `git status`에 커밋 안 된 것이 있으면 그것부터 커밋할지, 섞인 채로 할지 묻는다.
    - **git 저장소가 아니면** `git init`을 제안하고, 승인하면 실행한다. 거절하면 git 없이 진행하되 `.gitignore`를 만들지 않고, 브랜치 제안과 보고서의 커밋 안내를 뺀다. 되돌릴 방법이 없으니 있던 파일을 고칠 때는 바꿀 내용을 먼저 보여 준다.
 2. 커밋이 하나라도 있고 기본 브랜치(main/master)에 있으면 `chore/claude-setup` 브랜치를 만들자고 제안한다.
 3. 이미 있는 파일을 확인한다: `CLAUDE.md`, `AGENTS.md`, `plan.md`, `.claude/settings.json`, `.claude/cc-ready.json`(없으면 예전 이름 `.claude/team-ai.json`), `.claude/rules/`, `.vscode/settings.json`, `.gitignore`.
@@ -39,30 +37,30 @@ argument-hint: "[--dry-run]"
 
 ## 2. 스택과 명령 감지
 
-1. 매니페스트로 스택을 판별한다: package.json, tsconfig.json, pyproject.toml, requirements*.txt, build.gradle(.kts), pom.xml, *.csproj/*.sln, go.mod, Cargo.toml, pubspec.yaml 등. 주요 소스 확장자 분포도 본다. 여러 스택(모노레포)이면 모두 나열하고 확인받는다.
+1. 매니페스트(`package.json`, `tsconfig.json`, `pyproject.toml`, `requirements*.txt`, `pom.xml`, `build.gradle(.kts)`, `*.sln`, `*.csproj`, `go.mod`, `Cargo.toml`, `pubspec.yaml`)를 찾아 언어와 프레임워크를 정한다. 하나도 없으면 `git ls-files`로 확장자를 세어 가장 많은 것을 본다. 패키지 관리자는 잠금 파일을 보고 정한다.
 2. 명령 후보를 찾는다: package.json scripts, Makefile, gradle tasks, pyproject 설정, README의 실행 방법.
-3. 타입체크·린트·테스트·빌드 명령은 **실제로 실행**해 동작을 확인한다. 실행 여부는 스크립트 **이름이 아니라 본문**을 읽고 판단한다(예: `build`가 `next build && node x.mjs`면 안전하므로 실행하고, `deploy`처럼 본문에 `wrangler deploy`·`kubectl`·DB 마이그레이션이 있으면 실행하지 않는다). 오래 걸리면(5분 이상 예상) 사용자에게 먼저 묻는다. DB 마이그레이션, 배포, 외부 장비·서비스에 영향을 주는 명령은 실행하지 않고 그 사실을 기록한다.
+3. 찾은 타입체크, 린트, 테스트, 빌드 명령을 하나씩 돌려 되는지 본다. 돌릴지는 스크립트 **이름이 아니라 본문**을 읽고 정한다. `build`가 `next build && node x.mjs`면 돌린다. `release`든 `build`든 본문에서 `wrangler deploy`, `kubectl`을 부르거나 진짜 데이터베이스에 쓰면 돌리지 않는다. 5분 넘게 걸릴 것 같으면 먼저 묻는다. 돌리지 않은 것은 까닭과 함께 보고의 "실행하지 않은 명령"에 적는다. CLAUDE.md의 "검증 명령"에는 여기서 돌려 본 것만 옮긴다.
 4. 포매터가 로컬에 설치돼 있는지 확인한다(예: node_modules/.bin/prettier, black, ktlint, dotnet format).
 
 ## 3. 파일 적용
 
 | 파일 | 없을 때 | 있을 때 |
 |---|---|---|
-| `CLAUDE.md` (기본 방식) | `templates/CLAUDE.md`를 채워서 생성 | 기존 내용을 보존하고, 빠진 섹션(검증 명령, 원칙, 작업 방식, 작업 진행 방식, 하지 말 것)만 추가 |
-| `AGENTS.md` (AGENTS 방식) | `templates/agents-mode/AGENTS.md`를 채워서 생성 | 기존 내용을 보존하고, 빠진 공통 섹션(검증 명령, 원칙, 하지 말 것)만 추가. 빠졌는지는 CLAUDE.md와 합쳐서 본다 (아래 추가 규칙) |
-| `CLAUDE.md` (AGENTS 방식) | `templates/agents-mode/CLAUDE.md`로 생성 | 첫 줄에 `@AGENTS.md`가 없으면 넣고, 빠진 Claude 전용 섹션(작업 방식, 작업 진행 방식)만 추가. 공통 섹션은 추가하지 않는다 (AGENTS.md와 중복) |
+| `CLAUDE.md` (기본 방식) | `templates/CLAUDE.md`를 채워서 생성 | 제목을 템플릿과 견줘 없는 섹션(`검증 명령`, `원칙`, `작업 방식`, `작업 진행 방식`, `하지 말 것`)을 넣는다. 같은 제목이 있으면 내용이 달라도 손대지 않는다 |
+| `AGENTS.md` (AGENTS 방식) | `templates/agents-mode/AGENTS.md`를 채워서 생성 | 위와 같다. 넣는 섹션은 `검증 명령`, `원칙`, `하지 말 것`이고, CLAUDE.md에 같은 제목이 있으면 넣지 않는다 (아래 추가 규칙) |
+| `CLAUDE.md` (AGENTS 방식) | `templates/agents-mode/CLAUDE.md`로 생성 | 첫 줄이 `@AGENTS.md`가 되게 하고, `작업 방식`과 `작업 진행 방식`이 없으면 넣는다. 나머지 섹션은 AGENTS.md의 몫이다 |
 | `plan.md` | `templates/plan.md`로 생성, "현재 상태"와 "출시 전 확인"(아래) 채움 | 기존 내용은 그대로 둔다. `## 다음 작업 (구현 예정)`과 `## 완료` 섹션이 없으면 **반드시** 파일 끝에 추가한다 (plan-feature·verify·재주입 훅이 이 제목을 찾는다). `## 출시 전 확인`은 넣지 않고, 보고서 "팀이 정할 것"에 아직 출시 전이면 넣자고 제안한다 (이미 출시한 저장소에는 쓸모없는 목록이다) |
 | `.claude/settings.json` | 템플릿으로 생성 | 훅이 기존 설정 파일 수정을 막는다. 병합한 전체 내용(키별 병합, `allow`·`ask`·`deny` 합집합, **기존 deny는 그대로**)을 보여 주고 사용자에게 직접 적용해 달라고 요청한다 |
 | `.claude/cc-ready.json` | 템플릿으로 생성. 단 예전 이름 `.claude/team-ai.json`이 있으면 새로 만들지 않는다(새 파일이 생기면 예전 설정이 무시된다). 훅이 예전 파일을 그대로 읽으므로 그대로 두고, 보고서에 "이름을 cc-ready.json으로 바꾸려면 사람이 파일 이름만 바꾸면 된다"고 적는다 | 위와 같이 병합 내용을 보여 주고 사용자에게 적용을 요청한다 (배열은 합집합, 값은 기존 우선) |
 | `.claude/rules/<스택>.md` | 아래 4번 | 그대로 둔다 |
-| `.vscode/settings.json`, `extensions.json` | 템플릿으로 생성 | `claudeCode.*` 키와 recommendations만 병합. 주석·끝 쉼표가 있는 JSONC이므로 `JSON.parse`로 다시 쓰지 말고 Edit로 키만 추가해 기존 주석을 보존한다 |
-| `.gitignore` | `templates/gitignore.snippet`로 생성 | 없는 줄만 끝에 추가. `.vscode/`(폴더 통째) 규칙이 있으면 `.vscode/*`로 바꾸고 `!.vscode/settings.json`, `!.vscode/extensions.json`을 추가한다 (폴더째 무시하면 `!` 예외가 동작하지 않는다) |
+| `.vscode/settings.json`, `extensions.json` | 템플릿으로 생성 | `claudeCode.*` 키와 `recommendations` 값만 더한다. 주석이 있는 JSON이라 `JSON.parse`로 읽어 다시 쓰면 주석이 사라진다. `Edit`로 그 자리만 고친다 |
+| `.gitignore` | `templates/gitignore-lines.txt`로 생성 | 없는 줄만 끝에 추가. 그다음 `git check-ignore -v .vscode/settings.json`에 나온 줄이 `!`로 시작하지 않으면 커밋에서 빠져 있는 것이다. 그 줄을 세 줄(`.vscode/*`, `!.vscode/settings.json`, `!.vscode/extensions.json`)로 바꾼다 |
 | `docs/ai-workflow.md`, `docs/ai-cost-guide.md` (팀이 같이 쓸 때만) | 템플릿 복사 후 빈칸 채우기 (아래) | 그대로 둔다 |
 
 **ai-workflow.md 채우기** (팀원이 그대로 읽는 문서라 `{{`가 남으면 안 된다)
 - `{{org}}`는 settings.json과 같은 값으로 바꾼다.
 - `{{보호 경로}}`는 cc-ready.json에 추가한 `protectedPaths`를 쉬운 말로 적는다(예: "DB 마이그레이션 폴더"). 추가한 것이 없으면 `, {{보호 경로}}` 부분을 지운다.
-- 계정 담당자, 문의 채널처럼 코드에서 알 수 없는 값은 사용자에게 묻는다. 답이 없으면 남기고 "팀이 정할 것"에 적는다.
+- 계정 담당자와 물어볼 곳은 코드에 없다. 두 가지를 한 번에 묻고, 못 받은 것은 빈칸째 두고 보고의 "팀이 정할 것"에 올린다.
 
 **ai-cost-guide.md 채우기** (코드에서 알 수 있는 값이 없다. 아래를 한 번에 모아 묻는다)
 - `{{요금제}}`: 지금 쓰는 요금제 이름만 적는다. 금액은 적지 않는다. 결정일은 사용자가 말한 날, 모르면 오늘 날짜. 다음 재검토는 따로 정하지 않았으면 결정일에서 3개월 뒤로 제안한다.
@@ -85,8 +83,8 @@ argument-hint: "[--dry-run]"
 
 **CLAUDE.md 채우기**
 - 기존 CLAUDE.md에 섹션을 추가할 때는 항목을 알맞은 제목 아래에 넣는다. 예: 금지 규칙은 `## 하지 말 것` 아래 (없으면 제목부터 만든다). 제목 없이 다른 섹션 끝에 붙이지 않는다.
-- 구조는 실제 폴더 기준으로 쓴다. 새 기능을 둘 자리는 가장 비슷한 기존 기능의 경로를 예로 든다.
-- "코딩 규칙"과 "하지 말 것"은 코드에서 관찰한 것만 쓴다. 예: 마이그레이션 폴더, 자동 생성 코드, 공통 에러 처리 방식.
+- "구조"에는 폴더를 열어 보고 실제로 하는 일을 적는다. 새 코드가 들어갈 곳은 말로 설명하지 말고, 닮은 기능의 경로 하나를 본보기로 적는다.
+- "코딩 규칙"과 "하지 말 것"에는 코드 여러 곳에서 되풀이되는 것만 적는다. 한 번 본 것이나 지키면 좋을 것은 적지 않는다.
 - 100줄 안쪽으로 유지한다. 긴 설명은 docs/로 뺀다.
 - "생각을 깊게 하라" 같은 문장은 넣지 않는다.
 
@@ -98,9 +96,8 @@ argument-hint: "[--dry-run]"
 - 기존 AGENTS.md에 다른 도구 전용 내용(예: Codex 승인 설정 안내)이 있어도 지우거나 옮기지 않는다. 보고서에 "다른 도구 전용으로 보이는 줄"로 알린다.
 
 **settings.json 채우기**
-- 2번에서 확인한 검증 명령을 `allow`에 추가한다. **Bash와 PowerShell 형식을 같이 넣는다.** 예: `"Bash(npm run lint *)", "PowerShell(npm run lint *)"`. Windows에서 Git Bash가 없으면 Bash 규칙이 하나도 맞지 않기 때문이다.
-- 마이그레이션·배포·장비 제어처럼 되돌리기 어려운 명령은 `ask`에 추가한다.
-- 저장소에 다른 비밀 파일 패턴이 있으면 `deny`에 `Read(...)`를 추가한다.
+- 템플릿에는 어느 저장소에나 맞는 것만 있다. 이 저장소의 것을 더한다. 묻지 않고 돌려도 되는 것(2번에서 돌려 본 검증 명령)은 `allow`, 돌리고 나면 되돌릴 수 없는 것(배포, 데이터 지우기)은 `ask`, Claude가 읽으면 안 되는 파일(서비스 계정 JSON 등)은 `Read(...)`로 적어 `deny`에 넣는다.
+- 명령은 `"Bash(npm test *)"`, `"PowerShell(npm test *)"`처럼 두 줄로 적는다. Git Bash가 없는 Windows에는 PowerShell 도구뿐이라, 앞의 줄만 있으면 계속 묻는다.
 - `{{org}}`는 마켓플레이스 저장소 주인으로 바꾼다. 기본은 공개 키트의 `hgko1207`이다. 이 PC의 키트가 다른 곳(회사 사본, 사내 git)에서 설치됐으면(`claude plugin marketplace list`의 Source) 그 주인을 쓰고, GitHub가 아닌 주소면 `source` 형식을 그에 맞게 바꾼다. `{{org}}`를 남긴 채 두면 팀원 PC에서 플러그인 설치가 실패한다.
 
 **cc-ready.json 채우기**
@@ -114,21 +111,27 @@ argument-hint: "[--dry-run]"
 
 ## 4. 스택 규칙
 
-- 감지한 스택마다 `templates/.claude/rules/_stack-rule.template.txt`를 바탕으로 `.claude/rules/<스택>.md`를 만든다.
-- `paths:`에 그 스택 파일 glob을 넣어 해당 파일을 다룰 때만 로드되게 한다.
-- 이 저장소 코드에서 확인된 관례만 쓴다. 확인 안 되는 섹션은 지운다.
-- 템플릿 원본(`.txt`)은 저장소에 복사하지 않는다.
+웹과 서버처럼 스택이 둘 이상이면 규칙 파일도 스택마다 하나씩 만든다. 찾은 스택을 알려 주고 빠뜨린 것이 있는지 묻는다.
+
+`templates/.claude/rules/_stack-rule.template.txt`를 틀로 `.claude/rules/<스택>.md`를 만든다. 틀 파일은 저장소에 복사하지 않는다.
+
+- 줄마다 그것이 보이는 파일을 하나 댈 수 있어야 한다. 댈 수 없는 줄은 지운다. 본보기 줄만 남으면 파일을 만들지 않는다.
+- `paths`에는 그 스택의 파일 모양(예: `src/**/*.py`)을 적는다. 비워 두면 다른 일을 하는 대화에도 늘 실린다.
 
 ## 5. 확인
 
-1. 쓴 JSON 파일을 모두 파싱해 본다: `node -e "JSON.parse(require('fs').readFileSync('<파일>','utf8'))"` (`.vscode/*.json`은 주석이 있어 제외).
-2. `{{`가 남은 곳을 검색한다. 팀이 정해야 하는 값만 남기고 목록으로 보고한다.
-3. 사용자에게 Claude Code를 다시 열고 아래를 확인하라고 안내한다.
-   - `/context`에서 CLAUDE.md와 의도한 rule만 로드됐는지 (AGENTS 방식이면 AGENTS.md 내용도 함께 들어왔는지)
+1. `.claude`에 만든 JSON을 한 번에 파싱해 본다. 이번에 만들지 않은 파일은 목록에서 뺀다. `.vscode`의 JSON은 주석 때문에 늘 실패하니 넣지 않는다.
+   ```
+   node -e "['settings','cc-ready'].forEach(f => JSON.parse(require('fs').readFileSync('.claude/'+f+'.json','utf8')))"
+   ```
+2. 세팅은 새 대화부터 들어온다. 새 대화에서 해 볼 것 세 가지를 알린다.
+   - `/context all`의 "Memory files"에 `CLAUDE.md`(AGENTS 방식이면 `AGENTS.md`도)가 보이는지. 스택 규칙 파일은 그 스택의 파일을 하나 읽힌 뒤에 보인다
    - `.env.test 파일을 만들고 A=1 한 줄 넣어줘`가 훅에 막히는지 (`.env`는 Claude가 규칙을 보고 먼저 거절해 훅 동작을 확인할 수 없다)
    - `/cc-ready:verify`가 검증 명령을 실행하는지
 
 ## 6. 보고
+
+보고를 쓰기 전에, 이번에 만든 파일에서 `{{`를 찾는다. 사람이 정할 값만 남아 있어야 하고, 남은 것은 하나씩 "팀이 정할 것"에 올린다.
 
 훅과 스킬이 무엇을 막고 무엇을 하는지는 이 문서에 적힌 것만 보고한다. 적혀 있지 않은 동작을 짐작해 경고하지 않는다.
 
@@ -137,23 +140,22 @@ argument-hint: "[--dry-run]"
 - **Claude Code 권한 확인**: `.claude/`·`.vscode/` 아래 새 파일은 Claude Code가 민감 경로로 보고 승인을 묻는다(Auto 모드에서는 묻지 않고 만들기도 한다). 거절됐거나 승인할 수 없는 환경이면 내용을 보여 주고, 다시 실행해 승인하거나 직접 만들라고 안내한다.
 
 ```
-## 감지
-- 지침 파일 방식: 기본 / AGENTS (이유: ...)
-- 스택: ...
-- 확인한 명령: ... (실행 결과)
-- 실행하지 않은 명령: ... (이유)
-
-## 적용
-- 생성: ...
-- 병합: ... (무엇을 추가했는지)
-- 출시 전 확인: 넣은 종류 (예: 기본 + 화면 있는 웹 + PWA) / 넣지 않음 (이유)
-
 ## 팀이 정할 것
-- [ ] {{...}}로 남은 항목
-- [ ] 커밋, PR (요청하면 진행)
+- [ ] <빈칸으로 남은 값, 그 값이 들어갈 파일>
+- [ ] <사람이 붙여 넣을 설정 파일>
+
+## 파일
+- `<파일>`: 새로 만듦 / <더한 것> / 그대로 둠 (까닭)
+- 출시 전 확인: <넣은 종류. 예: 기본, 화면 있는 웹, PWA> / 넣지 않음 (까닭)
+
+## 이 저장소에서 본 것
+- 스택: <무엇을 보고 정했는지>
+- 지침 파일 방식: 기본 / AGENTS (까닭)
+- 돌려 본 명령: <명령과 나온 결과>
+- 실행하지 않은 명령: <명령과 까닭>
 ```
 
-커밋은 사용자가 요청할 때만 한다. 다만 보고 마지막에 다음을 안내한다 (git 저장소가 아니면 이 안내와 위의 "커밋, PR" 줄을 뺀다):
+커밋은 하지 않는다. git 저장소면 보고 끝에 이렇게 안내한다:
 
 > 다음 작업을 시작하기 전에 세팅을 **별도 커밋**으로 먼저 정리하세요: `/cc-ready:commit` (메시지 예: `chore: Claude Code 팀 세팅`). 세팅 파일이 기능 커밋에 섞이지 않게 하기 위해서입니다.
 

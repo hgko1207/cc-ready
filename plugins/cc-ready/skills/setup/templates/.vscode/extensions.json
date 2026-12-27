@@ -1,5 +1,4 @@
 {
-  // 저장소를 연 팀원에게 권장 확장 설치 안내를 띄운다.
-  // 확장만 설치하면 터미널의 claude 명령은 생기지 않는다. CLI는 따로 설치한다.
+  // VS Code가 이 저장소를 여는 사람에게 권하는 확장이다. 설치는 각자 누른다.
   "recommendations": ["anthropic.claude-code"]
 }

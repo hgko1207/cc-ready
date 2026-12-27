@@ -1,0 +1,5 @@
+
+# cc-ready: 사람마다 다른 파일이라 커밋하지 않는다
+.claude/settings.local.json
+CLAUDE.local.md
+.claude/agent-memory-local/
