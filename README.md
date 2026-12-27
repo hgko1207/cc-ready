@@ -13,16 +13,16 @@
 
 준비물: Claude Code, [Node.js](https://nodejs.org) LTS, Git (**Node가 없으면 안전장치가 조용히 꺼집니다**)
 
-**1. 설치 (PC마다 한 번)**: VS Code 메뉴 **터미널 → 새 터미널**에 두 줄을 붙여 넣습니다.
+**1. 설치 (PC마다 한 번)**: VS Code의 터미널(`` Ctrl+` ``)에 두 줄을 붙여 넣습니다.
 
 ```
 claude plugin marketplace add hgko1207/cc-ready
 claude plugin install cc-ready@cc-ready
 ```
 
-터미널에서 `claude` 명령이 없다고 나오면(VS Code 확장만 설치한 경우) Claude 대화창에 `/plugin marketplace add hgko1207/cc-ready`과 `/plugin install cc-ready@cc-ready`을 입력해도 됩니다.
+터미널에서 `claude` 명령이 없다고 나오면(VS Code 확장만 설치한 경우) Claude 대화창에 `/plugin install cc-ready --marketplace hgko1207/cc-ready`를 입력합니다. 설치 창이 열리면 마켓플레이스를 더하고 **Install for you**를 고릅니다.
 
-**2. 세팅 (저장소마다 한 번)**: VS Code로 저장소 폴더를 열고, 왼쪽 **Claude 아이콘** 대화창에 입력합니다.
+**2. 세팅 (저장소마다 한 번)**: VS Code로 저장소 폴더를 열고, 편집기 오른쪽 위 주황색 **Claude 아이콘**을 눌러 대화창에 입력합니다.
 
 ```
 /cc-ready:setup
@@ -36,9 +36,9 @@ claude plugin install cc-ready@cc-ready
 
 | 파일 | 담는 것 | 이미 있으면 |
 |---|---|---|
-| `CLAUDE.md` | 검증 명령, 원칙, 작업 방식, 하지 말 것 (코드가 없는 문서 폴더는 폴더 목적, 구조, 작성 규칙, 넣지 말 것) | 빠진 섹션만 더함 |
-| `AGENTS.md` (다른 AI 도구도 쓸 때만) | 도구 공통 규칙. CLAUDE.md가 `@AGENTS.md`로 가져옴 | 빠진 섹션만 더함 |
-| `plan.md` | 다음 작업과 완료 목록 | 내용은 그대로, 빠진 섹션 제목만 더함 |
+| `CLAUDE.md` | 검증 명령, 원칙, 작업 방식, 하지 말 것 (코드가 없는 문서 폴더는 폴더 목적, 구조, 작성 규칙, 넣지 말 것) | 없는 제목만 넣음 |
+| `AGENTS.md` (다른 AI 도구도 쓸 때만) | 도구 공통 규칙. CLAUDE.md가 `@AGENTS.md`로 가져옴 | 없는 제목만 넣음 |
+| `plan.md` | 다음 작업과 완료 목록 | 없는 제목만 넣음 |
 | `.claude/settings.json` | 허용, 확인, 금지 권한 | 합친 내용을 보여 주고 사람이 적용 |
 | `.claude/cc-ready.json` | 저장소 보호 경로, 보호 브랜치, 포맷 명령 | 합친 내용을 보여 주고 사람이 적용 |
 | `.claude/rules/<스택>.md` (코드가 있을 때만) | 언어별 규칙 | 그대로 둠 |
@@ -46,26 +46,25 @@ claude plugin install cc-ready@cc-ready
 | `.gitignore` | 개인 설정 파일 제외 | 없는 줄만 더함 |
 | `docs/ai-workflow.md`, `docs/ai-cost-guide.md` (팀이 같이 쓸 때만) | 작업 순서, 비용 안내 | 그대로 둠 |
 
-## 나는 누구인가
+## 팀에서 쓸 때
 
-| 나는 | 할 일 |
-|---|---|
-| 혼자 쓰는 개인 | 위 1~3단계. 끝 |
-| 팀 리드 | 팀 저장소에서 1~3단계. 팀원에게 아래 줄을 알려 줌 |
-| 팀원 (누가 이미 세팅한 저장소) | 저장소를 받아 VS Code로 열고 **신뢰** → 1단계 두 줄을 PC마다 한 번 실행 → 대화 새로 열기. 설치하기 전에는 안전장치가 꺼져 있습니다 |
-| 회사 PC에서도 쓰고 싶다 | 회사 PC에서 1단계만 다시. 회사망에서 GitHub가 막혀 있으면 [QUICKSTART](docs/QUICKSTART.md)의 "GitHub에 접근할 수 없을 때" |
+한 사람이 저장소에서 1~3단계를 합니다. 나머지는 그 저장소를 받아 VS Code로 열고, 믿는 폴더라고 답한 다음, 1단계 두 줄을 자기 PC에서 한 번 실행하고 대화를 새로 엽니다. 그 전까지 그 PC에서는 안전장치가 꺼져 있습니다.
+
+PC가 여러 대면 PC마다 1단계를 다시 합니다. 회사망에서 GitHub가 막혀 있으면 [QUICKSTART](docs/QUICKSTART.md)의 "GitHub에 접근할 수 없을 때"를 봅니다.
 
 설치하거나 업데이트한 뒤에는 Claude 대화를 **새로 열어야** 적용됩니다. 세팅 과정을 자세히 보려면 [docs/QUICKSTART.md](docs/QUICKSTART.md).
 
-## 매일 쓰는 명령 (Claude 대화창에 입력)
+## 하루에 쓰는 순서
 
-| 할 일 | 명령 |
-|---|---|
-| 큰 작업 전에 계획 (큰 작업은 새 에이전트가 계획의 빈틈을 먼저 찾음) | `/cc-ready:plan-feature 무엇을 할지` → plan.md에 계획을 적고 멈춤. 읽고 승인 |
-| 구현 | `계획 승인. plan.md 다음 작업 구현해줘` |
-| 검증 (타입체크·린트·테스트 실제 실행, 명령으로 확인 안 되는 목표는 반증) | `/cc-ready:verify` |
-| PR 전 리뷰 (이 대화를 모르는 새 에이전트가 리뷰, 지적은 반증 후 남김) | `/cc-ready:review-pr` |
-| 커밋 (비밀값·브랜치 확인 후 나눠서) | `/cc-ready:commit` |
+Claude 대화창에 입력합니다.
+
+1. `/cc-ready:plan-feature 무엇을 할지`: 계획만 plan.md에 적고 멈춥니다. 큰 일이면 새 에이전트가 계획의 빈틈을 먼저 찾아봅니다.
+2. 계획을 읽고 고칠 것을 말합니다. 괜찮으면 `좋아, 이대로 만들어 줘`.
+3. `/cc-ready:verify`: 타입체크, 린트, 테스트를 실제로 돌립니다. 명령으로 알 수 없는 목표는 반증해 봅니다.
+4. `/cc-ready:review-pr`: PR을 올리기 전에, 이 대화를 모르는 새 에이전트가 코드를 읽습니다. 고칠 것으로 나온 지적은 반증해 보고 남긴 것만 보여 줍니다.
+5. `/cc-ready:commit`: 이번 일에 든 파일만 골라 커밋합니다. 비밀값이 섞였으면 멈춥니다.
+
+한두 군데만 고치는 일은 바로 부탁하고 3번부터 하면 됩니다.
 
 반증은 선택 기능의 `verifier` 에이전트가 있으면 그것을 쓰고, 없으면 새 에이전트나 Claude가 직접 반대 증거를 찾습니다. 하위 에이전트를 쓰는 만큼 토큰이 더 들어서, 작은 변경과 작은 작업에서는 건너뜁니다.
 
@@ -75,12 +74,12 @@ claude plugin install cc-ready@cc-ready
 
 | 기능 | 명령 |
 |---|---|
-| 근본 원인부터 찾는 버그 수정 | `/cc-ready-extras:fix-issue 증상` |
+| 고장을 다시 일으켜 보고 고치는 버그 수정 | `/cc-ready-extras:fix-issue 증상` |
 | 앞뒤 결과를 비교하며 하는 리팩터링 | `/cc-ready-extras:refactor 대상` |
-| 커밋·검증 확인 후 push와 PR 만들기 | `/cc-ready-extras:open-pr` |
 | 코드 변경으로 틀린 문서 고치기 | `/cc-ready-extras:update-docs` |
+| 커밋·검증 확인 후 push와 PR 만들기 | `/cc-ready-extras:open-pr` |
 | 프로젝트 전체 점검과 점수표 (기능, 디자인, 사용성, 코드, 주석, 보안 등 10개 영역, 직전과 비교. 10분쯤 걸리고 토큰이 많이 듦) | `/cc-ready-extras:audit` (코드만 빠르게: `--quick`) |
-| 지적이 맞는지 반대로 검증 | `verifier 에이전트로 이 지적이 맞는지 확인해줘` |
+| 들은 말이 맞는지 확인 | `verifier 에이전트로 "이 함수는 아무도 안 쓴다"가 맞는지 봐줘` |
 
 ## 들어 있는 것
 

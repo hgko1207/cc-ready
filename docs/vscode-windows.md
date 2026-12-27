@@ -1,71 +1,49 @@
-# VS Code · Windows 팀을 위한 참고
+# VS Code와 Windows에서 쓸 때
 
-> 대상: Windows + VS Code 위주인 팀에 키트를 세팅하는 사람. 버전마다 동작이 바뀔 수 있으니 도입 때 한 번씩 직접 확인한다.
+> 대상: Windows + VS Code 위주인 팀에 키트를 세팅하는 사람. 버전마다 동작이 바뀔 수 있으니 도입 때 한 번씩 직접 확인한다. 여기 적은 것은 2026년 12월에 확장 2.1.358과 공식 문서로 봤다.
 
-## 설치
+## 어디에 적어야 듣나
 
-- VS Code 확장(anthropic.claude-code)만 설치하면 터미널의 `claude` 명령은 생기지 않는다. 플러그인 설치·`claude doctor` 같은 CLI 작업을 하려면 CLI를 따로 설치한다.
-- 훅이 Node.js로 실행되므로 팀원 PC마다 Node가 있어야 한다. **Node가 없으면 안전장치가 조용히 꺼진다.** 오류 창도 뜨지 않으니 `node --version`으로 확인한다.
+같은 설정도 적는 자리에 따라 듣기도 하고 안 듣기도 한다. 안 들어도 아무 말이 없으니, 적은 뒤에는 새 대화를 열어 정말 그런지 본다.
 
-## 권한 규칙은 Bash와 PowerShell을 같이 쓴다
+| 적는 자리 | 걸리는 사람 | 듣는 것 | 적어도 안 듣는 것 |
+|---|---|---|---|
+| VS Code 사용자 설정 | 나 | 시작 모드(`claudeCode.initialPermissionMode`) | |
+| 저장소의 `.vscode/settings.json` | 저장소를 여는 모두 | 자동 저장, `.gitignore` 지키기 | 시작 모드, Bypass 모드 허용(`claudeCode.allowDangerouslySkipPermissions`) |
+| 저장소의 `.claude/settings.json` | 저장소를 여는 모두 | `allow`(폴더를 신뢰한 뒤), `ask`, `deny`, 모드 잠그기 | 확장의 시작 모드, 플러그인 설치(`enabledPlugins`는 켜 달라는 표시일 뿐이다) |
+| PC의 관리 설정 | 그 PC를 쓰는 모두. 본인이 못 바꾼다 | 모드 잠그기, 정한 마켓플레이스만 쓰기(`strictKnownMarketplaces`), 플러그인 설치(`extraKnownMarketplaces`와 `enabledPlugins`를 같이) | 시작 모드 고정(`permissions.defaultMode`는 기본값일 뿐이라 본인이 바꿀 수 있다) |
 
-Windows에서 Git Bash가 없으면 Claude Code는 Bash 도구 대신 PowerShell 도구를 쓴다. 이때 `Bash(...)` 규칙은 하나도 맞지 않는다. 그래서 settings.json에는 항상 짝으로 넣는다.
+**모드 잠그기.** 저장소가 정할 수 있는 것은 "무슨 모드로 시작하나"가 아니라 "무슨 모드를 못 쓰나"다. 키트는 확인을 모두 건너뛰는 Bypass를 잠가 둔다(`permissions.disableBypassPermissionsMode: "disable"`). 고칠 때마다 사람이 봐야 하는 저장소라면 `permissions.disableAutoMode: "disable"`로 Auto도 잠글 수 있다. 확장은 따로 정하지 않으면 대개 Auto로 시작한다(2.1.283부터). 잠그지 않아도 `ask`, `deny`와 키트의 훅은 어느 모드에서나 걸린다.
 
-```json
-"Bash(npm run lint *)", "PowerShell(npm run lint *)"
-```
+**시작 모드.** "우리 팀은 Manual로 시작한다"고 정했으면 각자 VS Code 사용자 설정에 `claudeCode.initialPermissionMode`를 넣어야 한다. 넣지 않은 사람은 자기가 마지막에 고른 모드로 시작하고, 고른 적이 없으면 `permissions.defaultMode`(관리 설정이나 `~/.claude/settings.json`)를 따른다.
 
-키트의 위험 명령 차단 훅도 Bash와 PowerShell 둘 다에 걸려 있다.
+**승인 창에서 고르는 것.** 다음부터 묻지 않게 하면 그 규칙도 어딘가에 적힌다. `this project (just you)`는 `.claude/settings.local.json`, `this project (shared)`는 `.claude/settings.json`이다. 뒤의 것은 커밋에 실려 다른 사람에게도 걸리므로, 팀 안내 문서(`docs/ai-workflow.md`)는 앞의 것을 고르라고 한다. 키트의 훅은 Claude가 설정 파일을 고치는 것을 막을 뿐, 사람이 이 창에서 고르는 것은 막지 않는다.
 
-## 권한 우회 모드 막기
+**관리 설정을 두는 곳.** 셋 가운데 하나면 된다.
 
-`.vscode/settings.json`의 `"claudeCode.allowDangerouslySkipPermissions": false`는 모드 선택기에서 권한 우회 모드를 없앤다. `.claude/settings.json`의 `"disableBypassPermissionsMode": "disable"`과 함께 둔다. 앞의 것은 VS Code 확장에만, 뒤의 것은 CLI에도 적용된다. 둘 다 팀원이 개인 설정으로 풀 수 있으므로, 회사 차원에서 꼭 잠가야 하면 아래 managed settings를 쓴다.
+- 파일: `C:\Program Files\ClaudeCode\managed-settings.json` (예전 자리 `C:\ProgramData\ClaudeCode\`는 읽지 않는다)
+- 레지스트리: `HKLM\SOFTWARE\Policies\ClaudeCode`의 `Settings` 값. Intune이나 그룹 정책으로 나눠 줄 때 쓴다
+- 관리자 화면: Claude Team이나 Enterprise 요금제의 **Organization settings > Claude Code > Managed settings**. 공식 문서 이름은 server-managed settings다
 
-## 시작 권한 모드는 저장소가 정하지 못한다
+그 PC의 터미널에서 `claude`를 열고 `/status`를 친다. `Setting sources` 줄에 `Enterprise managed settings`가 있으면 들어간 것이다. 확장의 상태 창에는 이 줄이 없다. 키 이름은 넣기 전에 공식 문서에서 다시 본다.
 
-VS Code 확장은 새 대화의 권한 모드를 사용자 설정(`claudeCode.initialPermissionMode`), 직전에 고른 모드, 사용자 또는 managed 설정의 `permissions.defaultMode` 순으로 정한다. 저장소의 `.vscode/settings.json`이나 `.claude/settings.json`은 여기에 쓰이지 않는다. 그래서 키트를 넣어도 팀원의 시작 모드는 각자 설정 그대로다.
+## Windows라서 챙길 것
 
-- 저장소가 할 수 있는 것: `allow`, `ask`, `deny`와 훅. 이것들은 어느 모드에서든 적용된다. 되돌리기 어려운 명령은 `ask`나 훅으로 막는 이유다.
-- 팀 전체의 시작 모드를 정해야 하면: managed settings.
+- **`claude` 명령은 따로 깐다.** 확장만 깐 PC의 터미널에는 `claude`가 없다. PowerShell에서 `irm https://claude.ai/install.ps1 | iex`를 실행하면 생긴다. 깔지 않을 사람은 대화 창에 `/plugins`를 쳐서 플러그인 창을 쓴다. `/plugin marketplace add`는 터미널에서만 듣고, 대화 창에서는 쓸 수 없는 명령이라고 나온다.
+- **Node도 PC마다 있어야 한다.** 훅이 Node.js로 돌아서, 없으면 안전장치가 조용히 꺼진다. 오류 창도 뜨지 않으니 `node --version`으로 확인한다.
+- **명령 규칙은 두 벌로 적는다.** `Bash(git push *)`만 `ask`에 두면, PowerShell로 하는 push는 묻지 않고 나간다. `PowerShell(git push *)`도 적는다. Git Bash가 없는 PC에서는 뒤의 것만 쓰인다. `deny`에 Bash 쪽만 적으면 더 헷갈린다. Git Bash가 있는 PC에서 PowerShell 도구가 말없이 꺼진다. 키트의 템플릿은 두 벌이고, 위험 명령 훅도 둘 다 본다.
+- **운영체제가 쳐 주는 울타리가 없다.** 명령이 폴더 밖을 못 건드리게 하는 샌드박스는 macOS, Linux, WSL2에서만 된다. 규칙과 훅은 실수를 줄이는 장치라서, 모르는 코드를 받아 돌리는 일은 WSL2나 가상 컴퓨터에서 한다.
+- **셸 스크립트의 줄바꿈.** `.sh` 파일을 같이 두는 저장소면 `.gitattributes`에 `*.sh text eol=lf`를 넣는다. 키트의 훅은 Node 스크립트라 상관없다.
 
-## managed settings (조직 차원 강제)
+## 커밋에 실을 것과 뺄 것
 
-회사 IT가 PC에 배포하는 설정으로, 개인 설정보다 우선하고 팀원이 풀 수 없다. Windows는 `C:\Program Files\ClaudeCode\managed-settings.json`이다. 예전 위치인 `C:\ProgramData\ClaudeCode\`는 읽지 않으니, 거기 둔 파일이 있으면 옮긴다. 다음을 넣을 수 있다.
+- **`.vscode/settings.json`이 안 실릴 때.** `git check-ignore -v .vscode/settings.json`을 돌리면 `.gitignore`의 어느 줄 때문인지 나온다. `.vscode/` 한 줄로 폴더를 통째로 뺀 저장소라면, 뒤에 `!`를 붙여도 안의 파일은 살아나지 않는다. 그 줄을 세 줄로 바꾼다.
 
-- `permissions.disableBypassPermissionsMode: "disable"`
-- `permissions.defaultMode` (시작 모드)
-- `strictKnownMarketplaces` (허용한 마켓플레이스만 설치)
+  ```gitignore
+  .vscode/*
+  !.vscode/settings.json
+  !.vscode/extensions.json
+  ```
 
-Claude Team이나 Enterprise 요금제면 PC마다 파일을 두지 않고 관리자 화면(**Organization settings > Claude Code > Managed settings**)에서 같은 설정을 넣을 수 있다. 공식 문서 이름은 server-managed settings다.
-
-파일로 배포할 때는 회사 IT 정책(GPO, MDM)을 따른다. 공식 문서에서 현재 키 이름을 확인한 뒤 적용한다.
-
-## 샌드박스가 없는 환경
-
-Claude Code의 샌드박스는 macOS, Linux, WSL2에서 동작하고 네이티브 Windows에서는 쓸 수 없다. Windows 팀은 권한 규칙, 키트 훅, 그리고 git과 체크포인트(ESC 두 번으로 되감기)로 실수를 되돌린다. 작업 전에 브랜치를 만들고 작은 단위로 커밋하라고 안내한다.
-
-## 승인 창의 저장 위치
-
-권한 확인 창에서 "다시 묻지 않기"를 고르면 VS Code는 저장 위치로 공유 파일(`.claude/settings.json`)도 고를 수 있게 한다. 팀원 한 명의 클릭이 팀 전체 권한이 될 수 있으므로, 팀 가이드(`docs/ai-workflow.md`)에 "기본은 Local"을 적어 두었다. 키트의 보호 훅은 Claude가 설정 파일을 고치는 것을 막지만, 이 창은 사람이 고르는 것이라 막지 못한다.
-
-## 읽기 차단(deny)의 한계
-
-`Read(**/.env)` 같은 deny는 Claude의 파일 읽기 도구와 인식되는 셸 명령에는 적용되지만, 스크립트를 실행해 간접적으로 읽는 것까지 막지는 못한다. "실수 방지 장치이지 보안 경계는 아니다"로 이해해야 한다. 비밀값은 저장소 밖(비밀 관리 도구)에 두는 것이 원칙이다.
-
-## .gitignore 예외
-
-`.vscode/`를 통째로 무시하면 `!.vscode/settings.json`으로 되살릴 수 없다. git은 제외된 폴더 안의 파일을 다시 포함하지 않는다. 이렇게 바꾼다.
-
-```gitignore
-.vscode/*
-!.vscode/settings.json
-!.vscode/extensions.json
-```
-
-## 에이전트 메모리 범위
-
-에이전트 frontmatter의 `memory: project`는 저장소 안에 저장되어 git으로 공유된다. 개인 메모로만 쓰려면 `memory: local`을 쓰고, `.claude/agent-memory-local/`을 .gitignore에 넣는다.
-
-## 줄바꿈
-
-`.sh` 스크립트를 함께 두는 경우 `.gitattributes`에 `*.sh text eol=lf`를 넣는다. 키트 훅은 Node 스크립트라 해당 없다.
+- **늘어난 허용 규칙.** PR에 `.claude/settings.json`이 들어 있으면 `allow`에 무엇이 늘었는지 본다.
+- **비밀값.** `Read(**/.env)` 같은 `deny`는 Claude의 읽기 도구와 알아볼 수 있는 셸 명령에 걸린다. 스크립트가 대신 읽는 것까지는 못 막는다. 그래서 막아 두었더라도 비밀값은 저장소 밖(비밀 관리 도구)에 둔다.

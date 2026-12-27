@@ -1,7 +1,7 @@
 {
   "name": "cc-ready",
   "version": "0.7.6",
-  "description": "팀 표준 Claude Code 워크플로: 계획→구현→검증 스킬과 안전장치 훅",
+  "description": "저장소에 Claude Code 세팅을 넣고, 계획부터 커밋까지 명령으로 하고, 위험한 작업은 훅으로 막는다",
   "author": { "name": "규니" },
   "keywords": ["team", "workflow", "hooks", "skills"]
 }
