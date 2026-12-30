@@ -3,3 +3,8 @@
 .claude/settings.local.json
 CLAUDE.local.md
 .claude/agent-memory-local/
+
+# cc-ready: 비밀값이 든 파일은 커밋하지 않는다
+.env
+.env.*
+!.env.example
