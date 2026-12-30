@@ -23,7 +23,8 @@ const hit = protectedHit(input, config, target);
 if (hit && hit.kind === "path") {
   block(
     `보호 경로라서 수정할 수 없습니다: ${hit.path} (규칙: ${hit.rule}). ` +
-      `꼭 필요하면 사용자에게 직접 수정을 요청하세요. 팀 규칙은 ${configPath}에서 관리합니다.`
+      `꼭 필요하면 사용자에게 직접 수정을 요청하세요. ` +
+      (hit.team ? `이 규칙은 팀이 ${configPath}에 적은 것입니다.` : "기본 규칙이라 설정으로 풀 수 없습니다.")
   );
 }
 if (hit) {

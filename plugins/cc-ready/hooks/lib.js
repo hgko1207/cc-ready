@@ -200,7 +200,7 @@ function protectedHit(input, config, target, remove = false) {
       const hitDefault = !findGlob(DEFAULT_ALLOWED, p) && findGlob(anywhere(DEFAULT_PROTECTED), p);
       // 2) 팀이 추가한 보호 목록: 팀 예외 적용
       const hitTeam = !findGlob(config.allowPaths, p) && findGlob(anywhere(config.protectedPaths), p);
-      if (hitDefault || hitTeam) return { kind: "path", path: m.path, rule: hitDefault || hitTeam };
+      if (hitDefault || hitTeam) return { kind: "path", path: m.path, rule: hitDefault || hitTeam, team: !hitDefault };
     }
     // 3) Claude Code 설정 파일: 새로 만드는 것은 허용, 이미 있으면 수정 금지 (여기서 안전장치를 끌 수 있다).
     //    프로젝트 밖도 막는다. 개인 설정을 다른 경로 표기로 적어 고치는 길을 막기 위해서다
