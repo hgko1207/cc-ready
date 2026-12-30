@@ -1,7 +1,7 @@
 {
   "name": "cc-ready",
-  "version": "0.7.6",
-  "description": "저장소에 Claude Code 세팅을 넣고, 계획부터 커밋까지 명령으로 하고, 위험한 작업은 훅으로 막는다",
+  "version": "0.8.0",
+  "description": "기획, 화면, 계획, 만들기, 확인, 커밋을 혼자서도 팀에서도 같은 순서로 하게 맞춘다. 설치된 디자인과 브라우저 도구를 단계에 맞게 불러 쓴다. 저장소 세팅을 넣고 위험한 작업은 훅으로 막는다",
   "author": { "name": "규니" },
   "keywords": ["team", "workflow", "hooks", "skills"]
 }

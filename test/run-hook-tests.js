@@ -407,6 +407,8 @@ check(run("protect-paths.js", P, { tool_name: "Edit", tool_input: { file_path: p
 // 팀 설정이 기본 목록을 줄이지 못한다
 const U = makeProject({ protectedPaths: ["db/**"] });
 check(run("protect-paths.js", U, { tool_name: "Edit", tool_input: { file_path: f(U, ".env") } }).status === 2, "설정에 db/**만 있어도 .env 차단 유지");
+check(run("protect-paths.js", U, { tool_name: "Edit", tool_input: { file_path: f(U, ".env") } }).stderr.includes("설정으로 풀 수 없습니다"), "기본 규칙에 걸리면 설정으로 풀 수 없다고 안내");
+check(run("protect-paths.js", U, { tool_name: "Edit", tool_input: { file_path: f(U, "db", "a.sql") } }).stderr.includes("팀이"), "팀 규칙에 걸리면 팀 설정 파일을 안내");
 // 설정 파일이 깨지면 막는다 (설정 파일 자체 수정은 허용)
 const B = makeProject("{ // 주석\n \"protectedPaths\": [\"db/**\"] }");
 check(run("protect-paths.js", B, { tool_name: "Edit", tool_input: { file_path: f(B, "src", "a.ts") } }).status === 2, "설정 JSON 오류 → 수정 차단");

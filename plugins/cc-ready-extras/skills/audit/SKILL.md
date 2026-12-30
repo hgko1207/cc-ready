@@ -2,6 +2,7 @@
 name: audit
 description: 프로젝트 전체를 10개 영역(기능, 디자인, 사용성, 접근성, 화면 문구, 코드 구조와 리팩터링 거리, 주석과 문서, 테스트, 보안, 성능)으로 점검해 영역마다 10점 만점 점수표와 고칠 순서를 낸다. 직전 점검과 비교해 되풀이, 새로 나옴, 사라짐을 붙인다. 코드는 고치지 않는다. "전체 점검해줘", "점수 매겨줘", "프로젝트 감사", "어디를 고쳐야 할지 봐줘"처럼 프로젝트 전체를 보라는 요청에 사용한다. 10개 영역은 10분쯤 걸리고 토큰이 많이 들어서, 파일 하나 리뷰, 버그 하나, 변경 리뷰에는 쓰지 않는다.
 argument-hint: "[--quick] [영역 이름…]"
+allowed-tools: Read(~/.claude/plugins/cache/cc-ready/**)
 ---
 
 # 전체 점검
@@ -117,6 +118,7 @@ P0와 P1은 받아들이기 전에 한 번 깨 본다.
 - 리팩터링 거리: /cc-ready-extras:refactor 대상
 - 버그: /cc-ready-extras:fix-issue 증상
 - 낡은 문서와 주석: /cc-ready-extras:update-docs
+- 화면이 사람에게 어떻게 보이는지: /cc-ready-extras:panel 주소
 - 그 밖의 것: /cc-ready:plan-feature 로 계획부터
 
 ## 이번에 못 본 것
