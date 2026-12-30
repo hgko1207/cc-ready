@@ -1,7 +1,7 @@
 # 빠른 시작 — 내 저장소에 cc-ready 적용하기
 
-> 대상: 저장소 하나에 키트를 처음 적용하는 개인 개발자나 팀 리드. 약 20~30분.
-> 누가 이미 세팅해 둔 저장소를 받았으면 이 문서 대신 [README.md](../README.md)의 "팀에서 쓸 때"만 보면 된다.
+> 대상: 저장소 하나에 키트를 처음 적용하는 개인 개발자나 팀 리드. 약 15~20분.
+> 누가 이미 세팅해 둔 저장소를 받았으면 이 문서 대신 [details.md](details.md)의 "팀에서 쓸 때"만 보면 된다.
 
 ## 준비물
 
@@ -45,24 +45,25 @@ claude plugin marketplace add \\공유서버\tools\cc-ready
 - 저장소의 `.claude/settings.json`에 있는 `extraKnownMarketplaces`의 `source`도 같은 주소로 바꾼다. 그래야 저장소 설정이 사내 주소를 가리킨다. 팀원도 각자 위 `marketplace add`와 `claude plugin install cc-ready@cc-ready`를 한 번 실행한다. 형식은 공식 문서(plugin marketplaces)에서 현재 키 이름을 확인한다.
 - 업데이트는 사내 저장소에 새 버전을 올린 뒤 같은 `marketplace update` → `plugin update` 순서다.
 
-## 2. 세팅 적용 (10분)
+## 2. 세팅 적용 (5분)
 
 VS Code로 저장소 폴더를 연다. 믿는 폴더인지 물으면 그렇다고 답한다. 편집기 오른쪽 위 주황색 아이콘을 누르면 Claude 대화 창이 열린다. `/`로 시작하는 줄과 한국어 부탁은 거기에 친다.
 
 1. `/cc-ready:setup --dry-run` — 무엇을 만들고 합칠지 보고만 받는다. 파일은 바뀌지 않는다.
 2. 보고가 괜찮으면 `/cc-ready:setup`.
-   - 기본 브랜치에 있으면 `chore/claude-setup` 브랜치를 만들자고 한다. 따른다.
-   - CLAUDE.md도 AGENTS.md도 없으면 "Codex 같은 다른 AI 도구도 쓰나요?"를 묻는다. 예라고 하면 공통 규칙은 `AGENTS.md`에, Claude 전용 안내는 `CLAUDE.md`에 둔다(CLAUDE.md 첫 줄 `@AGENTS.md`가 AGENTS.md를 가져온다). AGENTS.md가 이미 있으면 묻지 않고 이 방식을 제안한다.
-   - "혼자 쓰나요, 팀이 같이 쓰나요?"를 묻는다. 혼자면 팀 안내 문서(`docs/ai-workflow.md`, `docs/ai-cost-guide.md`)를 만들지 않는다.
-   - 코드가 없는 문서 폴더면 검증 명령, 스택 규칙, 포맷, `.vscode` 설정을 빼고 문서용 CLAUDE.md를 만든다.
+   - "혼자 쓰나요, 팀이 같이 쓰나요?"를 묻는다. 혼자면 `CLAUDE.md`, `.claude/settings.json`, `.gitignore`만 만들고, 팀이면 안내 문서 `docs/ai-workflow.md`를 더한다.
+   - 코드가 없는 문서 폴더면 검증 명령을 빼고 문서용 CLAUDE.md를 만든다.
    - 타입체크·린트·테스트를 **실제로 실행**해서 확인한다. 몇 분 걸릴 수 있다.
-   - **승인 창이 뜰 수 있다.** `.claude/`·`.vscode/` 아래에 새 파일을 만들 때 Claude Code가 민감 경로라며 묻는다. 내용을 보고 승인한다. 권한 모드가 Auto면 묻지 않고 바로 만들기도 한다.
-   - 이미 `.claude/settings.json`이 있으면 Claude가 직접 고치지 못한다(키트가 막는다). 합친 **전체 내용**을 보여 주니, 편집기로 `.claude/settings.json`을 열어 내용을 전부 지우고 그대로 붙여 넣은 뒤 저장한다.
-3. 보고 맨 위의 "팀이 정할 것"에 답한다. Claude가 채운 글에는 그럴듯하게 틀린 줄이 섞일 수 있으니 `CLAUDE.md`(또는 `AGENTS.md`)를 처음부터 읽고 고친다.
+   - **승인 창이 뜰 수 있다.** 테스트를 돌려 볼 때, `.claude/` 아래에 새 파일을 만들 때 묻는다. 거절하면 그 파일이 빠진다. 내용을 보고 승인한다. 권한 모드가 Auto면 묻지 않고 바로 만들기도 한다.
+   - 이미 `.claude/settings.json`이 있으면 Claude가 직접 고치지 못한다(키트가 막는다). 더할 줄을 보여 주니, 편집기로 `.claude/settings.json`을 열어 넣고 저장한다.
+3. 보고에 "직접 하실 것"이 있으면 한다. Claude가 채운 글에는 그럴듯하게 틀린 줄이 섞일 수 있으니 `CLAUDE.md`(또는 `AGENTS.md`)를 처음부터 읽고 고친다.
+   - 계획 파일, 언어별 규칙, VS Code 설정까지 넣으려면 `/cc-ready:setup --full`. Codex 같은 다른 AI 도구와 규칙을 나눠 쓰는 것도 여기서 정한다. 묻는 것이 더 많다.
 4. 세팅을 **별도 커밋**으로 정리한다: `/cc-ready:commit` (예: `chore: Claude Code 팀 세팅`).
 5. 팀이면 push한 뒤 팀원에게 "1. 설치"의 두 줄을 한 번씩 실행하라고 알린다. 커밋으로 공유되는 것은 규칙과 권한 설정이다. 플러그인(안전장치와 스킬)은 팀원마다 설치해야 켜진다.
 
 ## 3. 첫 작업 한 바퀴 (10~15분)
+
+평소에는 `/cc-ready:make <만들고 싶은 것>` 하나면 된다. 일의 크기를 재서 계획, 만들기, 확인까지 간다. 아래는 그 안에서 무슨 일이 일어나는지 단계를 하나씩 나눠 보는 것이다.
 
 `/cc-ready:verify`처럼 이름이 붙은 작업 순서를 스킬이라고 한다. "계획 세워줘"처럼 말로 해도 불리지만 늘 그렇지는 않아서, **이름으로 부르는 것이 기본**이다.
 
@@ -96,6 +97,8 @@ VS Code로 저장소 폴더를 연다. 믿는 폴더인지 물으면 그렇다�
 | 포맷 실패 메시지가 계속 나온다 | Windows에서 `.cmd`만 있는 도구 | `cc-ready.json`의 `formatCommand`를 배열로, 로컬 패키지 이름으로 지정 |
 
 ## 걸리는 시간 (참고)
+
+0.7의 세팅으로 잰 값이다. 지금은 `--full`이 여기에 가깝다.
 
 | 저장소 | 세팅 | 계획~검증 |
 |---|---|---|

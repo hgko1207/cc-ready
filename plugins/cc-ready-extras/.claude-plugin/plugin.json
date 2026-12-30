@@ -1,7 +1,7 @@
 {
   "name": "cc-ready-extras",
-  "version": "0.7.6",
-  "description": "필요할 때 켜는 선택 기능: 버그 수정, 리팩터링, PR 만들기, 문서 맞추기, 전체 점검 점수표, 들은 말이 맞는지 확인하는 에이전트",
+  "version": "0.8.0",
+  "description": "필요할 때 켜는 선택 기능: 버그 수정, 리팩터링, PR 만들기, 문서 맞추기, 전체 점검 점수표, 여러 사람 눈으로 화면과 영상 채점, 들은 말이 맞는지 확인하는 에이전트",
   "author": { "name": "규니" },
-  "keywords": ["team", "refactor", "pull-request", "docs", "verification", "audit"]
+  "keywords": ["team", "refactor", "pull-request", "docs", "verification", "audit", "panel"]
 }
