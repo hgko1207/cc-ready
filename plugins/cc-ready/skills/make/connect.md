@@ -17,7 +17,7 @@
 | 단계 | 있으면 부를 것 | 없으면 |
 |---|---|---|
 | 기획 | 없음 | [brief.md](brief.md) |
-| 화면 방향 | 있는 제품이나 일하는 화면은 `impeccable`의 shape. 새로 만드는 소개 페이지는 `taste-skill`, `hallmark`. 색과 글꼴 기준만 필요하면 `ui-ux-pro-max` | [design.md](design.md) |
+| 화면 방향 | `impeccable`의 shape. 새로 만드는 소개 페이지이고 `taste-skill`이나 `hallmark`가 있으면 그것. 색과 글꼴 기준만 필요하면 `ui-ux-pro-max` | [design.md](design.md) |
 | 라이브러리 쓰는 법 | `context7` 도구 | 공식 문서, 설치된 패키지 안의 설명 |
 | 화면 코드 | `modern-web-guidance` | 브라우저에 원래 있는 기능부터 쓴다 |
 | 화면 보기 | 브라우저 도구: `agent-browser`, `playwright`, `chrome-devtools` | [screens.md](../verify/screens.md)의 "도구가 없을 때" |
