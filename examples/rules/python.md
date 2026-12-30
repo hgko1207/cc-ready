@@ -3,22 +3,15 @@ paths:
   - "**/*.py"
 ---
 
-# Python 규칙 (예시)
+# Python 파일을 고칠 때 (예시)
 
-<!-- setup 스킬이 대상 저장소에서 관찰한 내용으로 다시 쓴다. 이 파일은 형태 참고용. -->
+<!-- 모양만 참고한다. 내용은 setup 스킬이 저장소의 코드를 보고 새로 쓴다. -->
 
-## 구조
-- 패키지 코드는 `src/<패키지>/`, 테스트는 `tests/`에 같은 경로 구조로 둔다.
-- 의존성은 `pyproject.toml`에서만 관리한다. 코드에서 import하는 패키지는 반드시 여기 있어야 한다.
+본보기: 모듈은 `src/shop/orders.py`, 테스트는 `tests/test_orders.py`
 
-## 코드 스타일
-- 공개 함수에는 타입 힌트를 단다.
-- 포맷은 ruff format(또는 black), 린트는 ruff에 맡긴다.
-- 예외는 구체적인 타입으로 잡는다. `except Exception: pass`를 쓰지 않는다.
+- 지금 시각은 `datetime.now(tz=UTC)`로 만든다. 시간대가 없는 값과 견주면 `TypeError`가 난다.
+- `except` 뒤에 잡을 예외의 이름을 적는다. 이름 없는 `except:`는 `Ctrl+C`까지 삼킨다.
+- `def f(items=[])`의 목록은 부를 때마다 새로 생기지 않고 앞에서 넣은 것이 남는다. `None`으로 받아 안에서 만든다.
+- 새 패키지를 쓰면 `pyproject.toml`에 먼저 적는다. 적지 않으면 내 PC에서만 돈다.
 
-## 이 스택의 함정
-- 가변 기본 인자(`def f(x=[])`)를 쓰지 않는다.
-- 시간은 timezone-aware(`datetime.now(tz=...)`)로 다룬다.
-
-## 검증
-- `pytest`로 바뀐 모듈의 테스트를 먼저 돌리고, 통과하면 전체를 돌린다.
+고친 뒤 바로 볼 명령: `ruff check src tests`, 이어서 `pytest tests/test_orders.py`

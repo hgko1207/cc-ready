@@ -5,6 +5,9 @@
 const path = require("path");
 const { spawnSync } = require("child_process");
 const { readInput, loadConfig, projectDir, globToRegExp } = require("./lib");
+const { split, base, head } = require("./shell");
+const { FETCH, bashOnlyReads, psOnlyReads, dropDocFiles } = require("./fetch-flow");
+const { protectedWrite } = require("./shell-writes");
 
 const input = readInput();
 const command = input.tool_input && typeof input.tool_input.command === "string" ? input.tool_input.command : "";
@@ -15,161 +18,34 @@ const LONG = 20000; // 이보다 긴 명령은 0.7.4까지 모두 막았다. 지
 const MAX_DEPTH = 6;
 const UNCLOSED = "따옴표가 닫히지 않아 해석할 수 없는 명령";
 
-function block(why) {
+function block(why, part) {
+  const shown = part ? masked(part) : "";
   process.stderr.write(
-    `팀 안전 규칙으로 차단된 명령입니다: ${why}. ` +
+    `팀 안전 규칙으로 차단된 명령입니다: ${why}${shown ? ` (막힌 부분: ${shown})` : ""}. ` +
       `필요하면 사용자에게 명령을 보여 주고 직접 실행해 달라고 요청하세요.\n`
   );
   process.exit(2);
+}
+
+// 막힌 부분을 앞 60자만 보여 준다. 비밀값이 대화에 남지 않게 KEY=값, 따옴표 안의 긴 값, 토큰 모양의 글자는 가린다
+const SHOW = 60;
+function masked(part) {
+  let t = part.slice(0, 2000).replace(/__CCREADY_DOC__/g, "…").replace(/\s+/g, " ").trim();
+  t = t.replace(/\b(bearer|basic|token)\s+[^\s'"]+/gi, "$1 ***")
+    .replace(/:\/\/[^\s/@'"]+@/g, "://***@")
+    .replace(/((?:^|\s)-{1,2}[\w-]*(?:pass|passwd|password|token|secret|key|user|otp)[\w-]*[= ])("[^"]*"?|'[^']*'?|\S+)/gi, "$1***")
+    .replace(/([\w$][\w.:-]*)=("[^"]*"?|'[^']*'?|[^\s'";|&)]+)/g, "$1=***")
+    .replace(/"[^"]*"?|'[^']*'?/g, (m) => (m.length > 21 ? `${m[0]}***${m[0]}` : m))
+    .replace(/\b(sk|pk|rk|ghp|gho|ghs|github_pat|npm|xox[abp]|AKIA|AIza|eyJ)[\w.-]{8,}/g, "$1***")
+    .replace(/[A-Za-z0-9+/_-]{24,}={0,2}/g, (m) => (/\d/.test(m) && /[A-Za-z]/.test(m) && !/[/].*[/]/.test(m) ? "***" : m));
+  return t.length > SHOW ? t.slice(0, SHOW) + "…" : t;
 }
 
 const config = loadConfig(input);
 if (config.error) block(`팀 설정을 읽을 수 없어 모든 명령을 막았습니다 (${config.error}). 사람이 .claude/cc-ready.json을 직접 고쳐야 합니다`);
 if (command.length > MAX_LEN) block("명령이 너무 길어 검사할 수 없습니다");
 
-// ---------- 파싱 ----------
-
-// i 바로 앞의 실제 글자 위치. 줄 이음(이스케이프+줄바꿈)은 셸이 지우므로 건너뛴다
-function prevIdx(cmd, i, ESC) {
-  let j = i - 1;
-  for (;;) {
-    let k = j;
-    if (cmd[k] === "\n") { k--; if (cmd[k] === "\r") k--; } else if (cmd[k] === "\r") k--; else return j;
-    let n = 0;
-    while (k - n >= 0 && cmd[k - n] === ESC) n++;
-    if (n % 2 === 0) return j;
-    j = k - 1;
-  }
-}
-
-// # 가 단어 시작 자리인가: 맨 앞, 공백, ; & | 뒤. 단어 시작 자리의 ( 바로 뒤도 (PowerShell은 { 도).
-// a#b, $(x)#, "x"#, $(#, ${#x} 의 # 는 단어 시작이 아니다
-function atWordStart(cmd, i, ps, has, cur, ESC) {
-  if (has && !(ps && /^\{+$/.test(cur))) return false;
-  let j = prevIdx(cmd, i, ESC);
-  while (j >= 0 && (cmd[j] === "(" || (ps && cmd[j] === "{"))) j = prevIdx(cmd, j, ESC);
-  return j < 0 || /[\s;&|]/.test(cmd[j]);
-}
-
-// 따옴표·이스케이프·줄 이음을 처리하며 구간과 토큰으로 나눈다.
-// Bash: \ 가 이스케이프, ` 와 $( ) 는 명령 치환(구간 경계로 취급)
-// PowerShell: ` 가 이스케이프, \ 는 경로 문자
-// comments가 거짓이면 주석을 모른 채 나눈다 (0.7.3까지의 해석)
-// live는 토큰마다 변수나 명령 치환처럼 실행할 때 값이 채워지는 부분이 있는지 (작은따옴표 안의 $ 는 글자라 아니다)
-function split(cmd, ps, comments = true) {
-  const segs = [];
-  let toks = [], live = [], cur = "", has = false, filled = false, q = null, skipped = 0;
-  const ESC = ps ? "`" : "\\";
-  const pushTok = () => { if (has) { toks.push(cur); live.push(filled); } cur = ""; has = false; filled = false; };
-  const pushSeg = (sep) => { pushTok(); if (toks.length) segs.push({ toks, live, sep }); toks = []; live = []; };
-  for (let i = 0; i < cmd.length; i++) {
-    const c = cmd[i];
-    if (q) {
-      if (c === q) { q = null; continue; }
-      if (q === '"' && c === ESC && i + 1 < cmd.length) { cur += cmd[++i]; continue; }
-      if (q === '"' && (c === "`" || (c === "$" && /[\w{(@*#?!$-]/.test(cmd[i + 1] || "")))) filled = true;
-      cur += c;
-      continue;
-    }
-    if (c === ESC && i + 1 < cmd.length) {
-      const n = cmd[i + 1];
-      i++;
-      if (n === "\r" && cmd[i + 1] === "\n") i++;
-      if (n === "\n" || n === "\r") continue; // 줄 이음: 셸처럼 앞뒤를 한 단어로 잇는다
-      cur += n; has = true;
-      continue;
-    }
-    // 주석: 단어가 시작하는 자리(맨 앞, 공백, ; & | 뒤)의 # 부터 줄 끝까지. a#b, $(x)#, "x"# 의 # 는 주석이 아니다.
-    // 주석 안의 아포스트로피를 따옴표로 읽으면 다음 줄 명령이 따옴표 안에 묻혀 검사를 건너뛴다.
-    if (comments && c === "#" && atWordStart(cmd, i, ps, has, cur, ESC)) {
-      while (i + 1 < cmd.length && cmd[i + 1] !== "\n" && cmd[i + 1] !== "\r") i++;
-      skipped++;
-      continue;
-    }
-    // PowerShell 블록 주석 <# ... #>. 닫히지 않으면 나머지가 모두 주석이라 PowerShell은 아무것도 실행하지 않는다
-    if (comments && ps && c === "<" && cmd[i + 1] === "#" && atWordStart(cmd, i, ps, has, cur, ESC)) {
-      const e = cmd.indexOf("#>", i + 2);
-      i = e < 0 ? cmd.length : e + 1;
-      skipped++;
-      continue;
-    }
-    if (c === "'" || c === '"') { q = c; has = true; continue; }
-    if (c === "`" || (c === "$" && /[\w{(@*#?!$'"-]/.test(cmd[i + 1] || ""))) filled = true;
-    if (c === ";" || c === "\n" || c === "\r" || c === "(" || c === ")" || (!ps && c === "`")) { pushSeg(c); continue; }
-    if (c === "&") {
-      if (cmd[i - 1] === ">" || cmd[i + 1] === ">") { cur += c; has = true; continue; } // 2>&1, &>
-      if (cmd[i + 1] === "&") i++;
-      pushSeg("&");
-      continue;
-    }
-    if (c === "|") {
-      if (cmd[i + 1] === "|") { i++; pushSeg("||"); } else pushSeg("|");
-      continue;
-    }
-    if (c === " " || c === "\t") { pushTok(); continue; }
-    cur += c; has = true;
-  }
-  pushSeg(";");
-  // 블록 괄호 { } 를 토큰에서 떼어 낸다 (${VAR} 는 유지). 블록이 시작된 토큰 위치는 blocks에 남긴다
-  for (const s of segs) {
-    const out = [], blocks = [], live = [];
-    let open = false;
-    for (let n = 0; n < s.toks.length; n++) {
-      let t = s.toks[n];
-      if (!t.startsWith("${") && t.startsWith("{")) { t = t.replace(/^\{+/, ""); open = true; }
-      if (!t.includes("${")) t = t.replace(/\}+$/, "");
-      if (t === "") continue;
-      if (open) { blocks.push(out.length); open = false; }
-      out.push(t);
-      live.push(s.live[n]);
-    }
-    s.toks = out;
-    s.live = live;
-    s.blocks = blocks;
-  }
-  return { segs: segs.filter((s) => s.toks.length), unclosed: q !== null, comments: skipped };
-}
-
-function base(t) {
-  return t.replace(/\\/g, "/").split("/").pop().toLowerCase().replace(/\.(exe|cmd|bat|ps1|com)$/, "");
-}
-
-// 앞에 붙는 키워드·래퍼를 건너뛰고 실제 명령어를 찾는다
-const WRAP = new Set(["!", "if", "then", "do", "else", "elif", "while", "until", "time", "exec", "command", "builtin",
-  "nohup", "call", "sudo", "doas", "env", "nice", "ionice", "timeout", "stdbuf", "chroot", "watch", "xargs", "npx", "bunx"]);
-const VALUE_OPTS = {
-  sudo: ["-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U", "--user", "--group", "--chdir"],
-  doas: ["-u", "-C"],
-  nice: ["-n", "--adjustment"],
-  ionice: ["-c", "-n", "-p", "--class", "--classdata"],
-  env: ["-u", "-C", "-S", "--unset", "--chdir", "--split-string"],
-  xargs: ["-I", "-i", "-n", "-L", "-l", "-P", "-d", "-s", "-E", "-e", "-a", "--max-args", "--max-procs", "--delimiter", "--arg-file", "--replace"],
-  watch: ["-n", "-d", "--interval"],
-  timeout: ["-s", "-k", "--signal", "--kill-after"],
-  stdbuf: ["-i", "-o", "-e"],
-  npx: ["-p", "--package", "-c", "--call"],
-  bunx: ["-p", "--package"]
-};
-const POSITIONAL_SKIP = { timeout: 1, chroot: 1 };
-
-function head(toks) {
-  let i = 0;
-  while (i < toks.length) {
-    const t = toks[i];
-    const b = base(t);
-    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(t)) { i++; continue; }
-    if (WRAP.has(b)) {
-      i++;
-      const vo = VALUE_OPTS[b] || [];
-      while (i < toks.length && toks[i].startsWith("-")) { const o = toks[i]; i++; if (vo.includes(o)) i++; }
-      for (let k = 0; k < (POSITIONAL_SKIP[b] || 0) && i < toks.length; k++) i++;
-      continue;
-    }
-    if ((b === "pnpm" || b === "yarn") && base(toks[i + 1] || "") === "dlx") { i += 2; continue; }
-    break;
-  }
-  return { name: base(toks[i] || ""), args: toks.slice(i + 1) };
-}
+// ---------- 대상 판단 ----------
 
 // 루트·홈·드라이브·현재/상위 디렉터리처럼 통째로 지우면 안 되는 대상인가 (정규식 반복 없이 선형 처리)
 function isRootish(tok) {
@@ -202,7 +78,6 @@ function isRootish(tok) {
 
 const RM = new Set(["rm", "remove-item", "ri", "del", "erase", "rd", "rmdir"]);
 const CMD_STYLE = new Set(["del", "erase", "rd", "rmdir"]);
-const FETCH = new Set(["curl", "wget", "iwr", "irm", "invoke-webrequest", "invoke-restmethod"]);
 const RUNNERS = new Set(["sh", "bash", "zsh", "dash", "python", "python3", "node", "perl", "ruby", "iex", "invoke-expression", "powershell", "pwsh"]);
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
 const SQL = new Set(["psql", "mysql", "mariadb", "sqlite3", "sqlcmd", "mongosh", "mongo", "clickhouse-client", "cockroach", "snowsql", "bq"]);
@@ -314,114 +189,35 @@ function checkGit(args) {
   return null;
 }
 
-// ---------- 받은 데이터를 읽기만 하는 인라인 코드 ----------
-// curl ... | python -c "json.load(sys.stdin)" 처럼 실행할 코드가 명령에 다 적혀 있으면 받은 내용은 데이터일 뿐이다.
-// 아래를 모두 만족할 때만 통과시키고, 하나라도 벗어나면 "받은 스크립트 바로 실행"으로 막는다.
-//   - 파이프 바로 뒤의 명령이 인터프리터다 (xargs, sudo 같은 래퍼 없음, 환경 변수는 글자 처리용만)
-//   - 코드가 글자 그대로 적혀 있다 ($(cat), "$CODE" 처럼 실행할 때 채워지지 않음)
-//   - 아는 옵션만 있다 (python -i, node -r 처럼 다른 것을 더 실행하는 옵션은 안 됨)
-//   - 코드에 문자열을 실행하거나 다른 프로그램을 부르는 기능이 없다
-const SAFE_ENV = /^(PYTHONIOENCODING|PYTHONUTF8|LANG|LC_ALL|NO_COLOR)=/;
-const RISKY_ENV = /PYTHON(INSPECT|STARTUP|PATH|HOME|BREAKPOINT)|NODE_(OPTIONS|PATH)|PERL5?(OPT|LIB|DB)|RUBY(OPT|LIB)/.test(command);
-const PY_MODULES = new Set(["json", "sys", "re", "html", "csv", "io", "collections", "itertools", "functools", "datetime", "time",
-  "math", "base64", "hashlib", "urllib", "textwrap", "string", "statistics", "xml", "unicodedata", "pprint", "gzip", "zlib",
-  "zipfile", "struct", "difflib", "operator", "pathlib", "os", "codecs", "email", "decimal", "random"]);
-const NODE_MODULES = /^\(\s*(['"])(node:)?(fs|fs\/promises|path|url|util|zlib|crypto|os|readline|querystring|string_decoder|buffer|assert|events|stream)\1\s*\)/;
-const CODE_RISK = {
-  python: /exec|eval|(?<!\bre\.)compile|__|system|popen|subprocess|spawn|fork|getattr|globals|locals|\bvars\b|breakpoint|interact|startfile|modules|builtins|loader/i,
-  node: /eval|Function|child_process|\bimport\b|\bvm\b|Worker|constructor|binding|_compile|[mM]odule|runIn|\brepl\b|createRequire|process\s*\[|global(This)?\s*\[|this\s*\[|\]\s*\(|\\u00|\\x/,
-  perl: /eval|system|exec|qx|\bdo\b|require|syscall|fork|readpipe|open|glob|ARGV|`|\(\?\??\{|&\s*[${]|[^\w\s][gimosxru]*e[gimosxru]*e/,
-  ruby: /eval|exec|system|spawn|popen|Open3|`|%x|\bload\b|require|send|\bopen\b|fork|syscall|Marshal|binding|const_get|method|trap|\bIO\b/
-};
-
-// 인터프리터 옵션을 읽어 인라인 코드의 위치들을 돌려준다. 모르는 옵션이 있거나 코드가 없으면 null
-function inlineCode(lang, args) {
-  const at = [];
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    if (lang === "python") {
-      if (/^-[IEsSuBbOqP]*c$/.test(a)) return args[i + 1] === undefined ? null : [i + 1]; // 뒤는 모두 코드가 받는 인자
-      if (a === "-X" || a === "-W") { i++; continue; }
-      if (/^-([IEsSuBbOqP]+|[XW].+)$/.test(a)) continue;
-      return null;
-    }
-    if (!a.startsWith("-")) continue;
-    if (lang === "node" ? /^(-e|--eval|-p|--print|-pe)$/.test(a) : /^-[0-9lnpaw]*[eE]$/.test(a)) {
-      if ((a === "-p" || a === "--print") && /^(-e|--eval)$/.test(args[i + 1] || "")) continue;
-      if (args[i + 1] === undefined) return null;
-      at.push(++i);
-      continue;
-    }
-    if (lang === "node" && /^--input-type=(module|commonjs)$/.test(a)) continue;
-    if (lang === "perl" && (/^-[0-9lnpaw]+$/.test(a) || /^-C[SDAIOEL0-9]*$/.test(a) || /^-M(JSON(::PP)?|utf8|strict|warnings|Encode|HTML::Entities|List::Util)(=[\w,:]+)?$/.test(a))) continue;
-    if (lang === "ruby" && (/^-[0-9lnpaw]+$/.test(a) || /^-r(json|csv|uri|cgi|time|date|set)$/.test(a))) continue;
-    return null;
-  }
-  return at.length ? at : null;
-}
-
-function harmlessCode(lang, raw) {
-  const code = raw.normalize("NFKC"); // 파이썬은 전각 글자 이름도 같은 이름으로 읽는다
-  if (CODE_RISK[lang].test(code)) return false;
-  if (lang === "python") {
-    // 모듈은 아는 것만. import를 모두 읽어 내지 못하면 막는다
-    let n = 0;
-    for (const m of code.matchAll(/(?:^|[;:\n])[ \t]*(?:from[ \t]+([\w.]+)[ \t]+import\b|import[ \t]+([^;\n]+))/g)) {
-      n++;
-      const mods = m[1] ? [m[1]] : m[2].split(",").map((x) => x.trim().split(/\s/)[0]);
-      if (!mods.every((x) => PY_MODULES.has(x.split(".")[0]))) return false;
-    }
-    return n === (code.match(/\bimport\b/g) || []).length;
-  }
-  if (lang === "node") {
-    for (const m of code.matchAll(/require/g)) if (!NODE_MODULES.test(code.slice(m.index + 7, m.index + 60))) return false;
-  }
-  if (lang === "perl") return !/\buse\s+(?!(JSON(::PP)?|utf8|strict|warnings|Encode|HTML::Entities|List::Util)\b)/.test(code);
-  return true;
-}
-
-function readsDataOnly(seg) {
-  const { toks, live } = seg;
-  let k = 0;
-  while (k < toks.length && SAFE_ENV.test(toks[k])) k++;
-  const name = base(toks[k] || "");
-  const lang = name === "python3" ? "python" : name;
-  if (!Object.prototype.hasOwnProperty.call(CODE_RISK, lang) || live[k] || RISKY_ENV) return false;
-  const args = toks.slice(k + 1);
-  const at = inlineCode(lang, args);
-  if (!at) return false;
-  // 옵션 자리에 채워지는 값이 있으면 무엇이 올지 모른다. python은 코드 뒤가 모두 인자라 코드까지만 본다
-  const until = lang === "python" ? at[0] : args.length - 1;
-  for (let i = 0; i <= until; i++) if (live[k + 1 + i]) return false;
-  return at.every((i) => harmlessCode(lang, args[i]));
-}
-
-// 인라인 코드의 출력이나 저장한 파일이 다시 실행될 수 있는 구간인가. 하나라도 있으면 위 예외를 주지 않는다.
-// eval $(curl ... | python -c ...), ... > i.sh && bash i.sh, ... > run && ./run, $(...) 를 명령으로 실행, 다른 스크립트 실행
-const RUNS_SHELL = /\b(sh|bash|zsh|dash|ksh|fish|eval|source|iex|pwsh|powershell|cmd|ssh|su|xargs|parallel|busybox|env|chmod|exec|trap)\b|(^|[\s;&|(])\.\s/;
-function runsOutput(seg) {
-  const name = head(seg.toks).name;
-  if (/^[$.<>]/.test(seg.toks[0]) || /^\$/.test(name)) return true;
-  if (RUNNERS.has(name) && !readsDataOnly(seg)) return true;
-  // 인라인 코드는 위에서 검사했으니 뺀다
-  const toks = RUNNERS.has(name) ? seg.toks.filter((t) => t.length < 40 && !/\s/.test(t)) : seg.toks;
-  return toks[0] === "." || RUNS_SHELL.test(toks.join(" "));
-}
+// PowerShell의 $x = irm ... 은 대입 뒤의 명령을 본다
+const commandName = (toks) => head(/^\$[\w:]+$/.test(toks[0]) && toks[1] === "=" ? toks.slice(2) : toks).name;
 
 // 파이프로 이어진 앞 구간들의 요약. 구간마다 앞을 다시 훑으면 시간이 파이프 개수의 제곱으로 늘어 시간 초과가 난다
 const NO_PIPE = { any: false, fetch: false, root: false, drop: false };
 function addPipe(p, seg) {
   return {
     any: true,
-    fetch: p.fetch || FETCH.has(head(seg.toks).name),
+    fetch: p.fetch || FETCH.has(commandName(seg.toks)),
     root: p.root || producesRoot(seg),
     drop: p.drop || SQL_DROP.test(seg.toks.join(" "))
   };
 }
 
-// 한 구간을 검사. piped는 파이프로 이어진 앞 구간들의 요약(addPipe).
-// plain은 Bash 명령의 맨 바깥이고 따옴표가 모두 닫혀, 토큰을 셸과 같게 읽었다고 볼 수 있을 때만 참
-function checkSeg(seg, piped, depth, vars, plain) {
+// 받은 내용이 자료로만 쓰이는가. 명령 전체를 한 번만 따라가 보고 기억한다 (fetch-flow.js)
+let reads = null;
+function onlyReads() {
+  if (reads === null) reads = IS_PS ? psOnlyReads(command) : bashOnlyReads(checked);
+  return reads;
+}
+
+// 막는 이유가 된 부분. 가장 안쪽에서 먼저 찾은 것을 남긴다. weak는 다른 이유가 나오면 바뀌는 것(닫히지 않은 따옴표)
+let part = null, weakPart = false;
+function mark(text, weak = false) {
+  if (part === null || (weakPart && !weak)) { part = text; weakPart = weak; }
+}
+
+// 한 구간을 검사. piped는 파이프로 이어진 앞 구간들의 요약(addPipe)
+function checkSeg(seg, piped, depth, vars) {
   const toks = seg.toks.map((t) => expandVars(t, vars));
   const { name, args } = head(toks);
   const text = toks.join(" ");
@@ -441,12 +237,12 @@ function checkSeg(seg, piped, depth, vars, plain) {
     if (k >= 0) return analyze(args.slice(k + 1).join(" "), true, depth + 1);
   }
   if (name === "cmd") {
-    const k = args.findIndex((a) => /^\/[ck]$/i.test(a));
+    const k = args.findIndex((a) => /^\/{1,2}[ck]$/i.test(a));
     if (k >= 0) return analyze(args.slice(k + 1).join(" "), false, depth + 1);
   }
   if (name === "eval") return analyze(args.join(" "), false, depth + 1);
   if (name === "iex" || name === "invoke-expression") {
-    if (piped.fetch) return "인터넷에서 받은 스크립트 바로 실행";
+    if (piped.fetch && !onlyReads()) return "인터넷에서 받은 스크립트 바로 실행";
     if (args.length) return analyze(args.join(" "), true, depth + 1);
     if (piped.any) return "파이프로 받은 내용을 그대로 실행 (내용을 검사할 수 없음)";
   }
@@ -484,7 +280,7 @@ function checkSeg(seg, piped, depth, vars, plain) {
   if (name === "prisma" && /\bmigrate\s+reset\b/.test(text)) return "데이터베이스 초기화";
   if ((name === "rails" || name === "rake") && /\bdb:(drop|reset)\b/.test(text)) return "데이터베이스 삭제·초기화";
   if (name === "flyway" && args.includes("clean")) return "데이터베이스 초기화";
-  if (RUNNERS.has(name) && piped.fetch && !(plain && readsDataOnly(seg))) return "인터넷에서 받은 스크립트 바로 실행";
+  if (RUNNERS.has(name) && piped.fetch && !onlyReads()) return "인터넷에서 받은 스크립트 바로 실행";
   if (name === "chmod" && args.some((a) => /^-[a-zA-Z]*R/.test(a) || a === "--recursive") && args.some((a) => /^0?777$/.test(a))) {
     return "전체 권한 개방";
   }
@@ -528,7 +324,7 @@ const TOO_COMPLEX = "명령이 너무 복잡해 검사할 수 없습니다";
 // 주석 규칙은 주석 속 아포스트로피 때문에 "따옴표가 닫히지 않음"으로 막히던 오탐을 푸는 데만 쓰인다
 function analyze(cmd, ps, depth) {
   if (depth > MAX_DEPTH) return "명령이 너무 깊게 중첩되어 검사할 수 없습니다";
-  if (depth === 0) budget = BUDGET;
+  if (depth === 0) { budget = BUDGET; part = null; weakPart = false; }
   if ((budget -= cmd.length + 1) < 0) return TOO_COMPLEX;
   const a = split(cmd, ps, true);
   const whyA = scan(cmd, ps, depth, a);
@@ -538,17 +334,40 @@ function analyze(cmd, ps, depth) {
   return whyB && whyB !== UNCLOSED ? whyB : whyA;
 }
 
+// 글을 코드로 실행하는 자리에 $(curl ...) 이나 그것을 담은 변수가 바로 오면 그 위치, 없으면 -1.
+// 글자만 보고 고르는 것이라, 정말 실행되는지는 onlyReads가 정한다
+const RUNS_CODE = /\b(?:eval|(?:(?:ba|z|da|k)?sh|python3?|node|perl|ruby)[ \t]+(?:<<<|-[a-z]*[ce]))[ \t]*["']?(?:(?:\$\(|`)[ \t]*(?:curl|wget)\b|\$\{?(\w+))/g;
+const FETCHED_VAR = /\b(\w+)=["']?(?:\$\(|`)[ \t]*(?:curl|wget)\b/g;
+function runsFetched(cmd) {
+  const vars = new Set(Array.from(cmd.matchAll(FETCHED_VAR), (m) => m[1]));
+  for (const m of cmd.matchAll(RUNS_CODE)) if (!m[1] || vars.has(m[1])) return m.index;
+  return -1;
+}
+
 // full이면 따옴표가 닫히지 않아도 구간을 모두 검사한 뒤에 UNCLOSED를 돌려준다
-function scan(cmd, ps, depth, { segs, unclosed }, full = false) {
-  if (!full && unclosed && DANGER_WORDS.test(cmd)) return UNCLOSED;
+function scan(cmd, ps, depth, { segs, unclosed, openAt }, full = false) {
+  const open = () => { mark(cmd.slice(Math.max(cmd.lastIndexOf("\n", openAt) + 1, openAt - 40), openAt + 1), true); return UNCLOSED; };
+  if (!full && unclosed && DANGER_WORDS.test(cmd)) return open();
 
   // 명령 전체에 걸친 패턴: iex (iwr ...) 처럼 괄호로 나뉜 원격 스크립트 실행
-  const names = segs.map((s) => head(s.toks).name);
+  const names = segs.map((s) => commandName(s.toks));
   if (names.some((n) => n === "iex" || n === "invoke-expression") &&
-      (names.some((n) => FETCH.has(n)) || /net\.webclient/i.test(cmd))) {
+      (names.some((n) => FETCH.has(n)) || /net\.webclient/i.test(cmd)) && !onlyReads()) {
+    mark(cmd.slice(segs[names.findIndex((n) => n === "iex" || n === "invoke-expression")].start));
     return "인터넷에서 받은 스크립트 바로 실행";
   }
-  if (/<\(\s*(curl|wget)\b/i.test(cmd)) return "인터넷에서 받은 스크립트 바로 실행";
+  const sub = /<\(\s*(curl|wget)\b/i.exec(cmd);
+  if (sub && !onlyReads()) {
+    mark(cmd.slice(Math.max(cmd.lastIndexOf("\n", sub.index) + 1, sub.index - 20)));
+    return "인터넷에서 받은 스크립트 바로 실행";
+  }
+
+  // 받은 것을 $( ) 나 변수에 담아 실행: bash -c "$(curl ...)", X=$(curl ...); eval "$X"
+  const run = ps ? -1 : runsFetched(cmd);
+  if (run >= 0 && !onlyReads()) {
+    mark(cmd.slice(run));
+    return "인터넷에서 받은 스크립트 바로 실행";
+  }
 
   // 따옴표 안의 명령 치환 $( ... ) 과 `...` 도 다시 검사
   if (/\$\(|`/.test(cmd)) {
@@ -566,7 +385,6 @@ function scan(cmd, ps, depth, { segs, unclosed }, full = false) {
 
   const vars = {};
   let piped = NO_PIPE;
-  const plain = !ps && depth === 0 && !unclosed && !segs.some(runsOutput);
   for (let i = 0; i < segs.length; i++) {
     const seg = segs[i];
     // 문자열로 만든 스크립트 블록 [scriptblock]::Create('...') / Create($c) 의 인자를 다시 검사 (iex의 인자와 같게)
@@ -574,12 +392,12 @@ function scan(cmd, ps, depth, { segs, unclosed }, full = false) {
       const why = analyze(segs[i + 1].toks.map((t) => expandVars(t, vars)).join(" "), true, depth + 1);
       if (why) return why;
     }
-    const why = checkSeg(seg, piped, depth, vars, plain);
-    if (why) return why;
+    const why = checkSeg(seg, piped, depth, vars);
+    if (why) { mark((piped.any ? "| " : "") + cmd.slice(seg.start, seg.end)); return why; }
     recordVars(seg, vars, ps);
     piped = seg.sep === "|" ? addPipe(piped, seg) : NO_PIPE;
   }
-  return unclosed && DANGER_WORDS.test(cmd) ? UNCLOSED : null;
+  return unclosed && DANGER_WORDS.test(cmd) ? open() : null;
 }
 
 // ---------- heredoc, here-string 예외 ----------
@@ -719,6 +537,7 @@ function withoutDocs(cmd, ps) {
 //   - 본문: 따옴표를 지운 글로 보아, 어디에든 위험한 명령이 드러나 있으면 막는다.
 //     ["git", "push", "--force"] 처럼 목록으로 적은 것도 이어 붙여 본다
 //   - 본문 밖에 셸이나 스크립트 실행(bash, eval, x.sh 등)이 있으면 본문이 명령으로 실행될 수 있어 원래 판정을 그대로 둔다
+const RUNS_SHELL = /\b(sh|bash|zsh|dash|ksh|fish|eval|source|iex|pwsh|powershell|cmd|ssh|su|xargs|parallel|busybox|env|chmod|exec|trap)\b|(^|[\s;&|(])\.\s/;
 function checkDocs(cmd) {
   if (cmd.includes(DOC)) return UNCLOSED;
   const bodies = [];
@@ -749,21 +568,29 @@ function scanBodies(bodies) {
   return null;
 }
 
+// 문서로만 가는 heredoc 본문(cat > a.md <<'EOF')을 뺀 명령. 본문은 실행되지 않으니 명령으로 검사하지 않는다
+let checked = command;
+
 function decide() {
-  let why = analyze(command, IS_PS, 0);
+  if (!IS_PS) checked = dropDocFiles(command);
+  let why = analyze(checked, IS_PS, 0);
   if (why === UNCLOSED) {
-    const outer = withoutDocs(command, IS_PS);
+    const outer = withoutDocs(checked, IS_PS);
     if (outer !== null) why = analyze(outer, IS_PS, 0);
-    if (why === UNCLOSED && !IS_PS) why = checkDocs(command);
+    if (why === UNCLOSED && !IS_PS) why = checkDocs(checked);
   }
   // 긴 명령은 본문을 떼어 내 검사할 수 있을 때만 통과시킨다
-  if (!why && command.length > LONG) {
-    const long = IS_PS ? UNCLOSED : checkDocs(command);
+  if (!why && checked.length > LONG) {
+    const long = IS_PS ? UNCLOSED : checkDocs(checked);
     if (long) why = long === UNCLOSED ? "명령이 너무 길어 검사할 수 없습니다" : long;
   }
   if (!why) {
+    const hit = protectedWrite(checked, IS_PS, input, config);
+    if (hit) { why = hit.why; part = hit.part; }
+  }
+  if (!why) {
     for (const s of config.blockedCommands || []) {
-      try { if (new RegExp(s, "i").test(command)) { why = `팀 규칙 (${s})`; break; } } catch { /* 잘못된 정규식은 설정 검증에서 걸러진다 */ }
+      try { const m = new RegExp(s, "i").exec(checked); if (m) { why = `팀 규칙 (${s})`; part = m[0]; break; } } catch { /* 잘못된 정규식은 설정 검증에서 걸러진다 */ }
     }
   }
   return why;
@@ -771,6 +598,6 @@ function decide() {
 
 // 검사 중 예외가 나면 막는다. 훅이 오류로 끝나면(종료 코드 1) Claude Code는 명령을 그대로 실행한다
 let why;
-try { why = decide(); } catch (e) { why = `검사 중 오류가 나서 막았습니다 (${e && e.message})`; }
-if (why) block(why);
+try { why = decide(); } catch (e) { part = null; why = `검사 중 오류가 나서 막았습니다 (${e && e.message})`; }
+if (why) block(why, part);
 process.exit(0);
